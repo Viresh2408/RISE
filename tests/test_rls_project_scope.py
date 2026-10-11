@@ -14,6 +14,9 @@ engine_app = create_engine(APP_USER_URL, pool_pre_ping=True)
 SessionSuper = sessionmaker(bind=engine_super, autoflush=False, autocommit=False)
 
 
+REASON = "Live PostgreSQL + rise_app role required for RLS"
+
+
 def _pg_live() -> bool:
     try:
         with engine_super.connect() as c:
@@ -23,8 +26,13 @@ def _pg_live() -> bool:
         return False
 
 
-SKIP = not _pg_live()
-REASON = "Live PostgreSQL + rise_app role required for RLS"
+@pytest.fixture(scope="module", autouse=True)
+def _require_live_pg():
+    # Probe liveness at CALL time (fixture setup), never at import/collection, so
+    # plain unit collection opens no socket and cannot hang on a firewalled host.
+    # create_engine() above is lazy; the only socket is _pg_live()'s .connect().
+    if not _pg_live():
+        pytest.skip(REASON)
 
 
 def _seed_project(conn, tenant_name):
@@ -36,7 +44,6 @@ def _seed_project(conn, tenant_name):
     return tid, pid
 
 
-@pytest.mark.skipif(SKIP, reason=REASON)
 def test_cross_tenant_deployment_blocked_under_rls():
     with engine_super.begin() as conn:
         ta, pa = _seed_project(conn, f"T-A-{uuid.uuid4()}")
@@ -52,8 +59,12 @@ def test_cross_tenant_deployment_blocked_under_rls():
         assert conn.execute(text("SELECT count(*) FROM deployments")).scalar_one() == 1
 
 
-@pytest.mark.skipif(SKIP, reason=REASON)
 def test_cross_project_query_helper_filters_within_tenant():
+    # This test runs on the SUPERUSER engine, which BYPASSES RLS. It therefore
+    # validates ONLY the `WHERE project_id = ...` filter applied by
+    # project_scoped_query — NOT RLS composition. RLS enforcement (tenant
+    # isolation under the rise_app role) is covered by
+    # test_cross_tenant_deployment_blocked_under_rls above.
     import db.models as m
     from db.session import project_scoped_query
     with engine_super.begin() as conn:
@@ -75,7 +86,6 @@ def test_cross_project_query_helper_filters_within_tenant():
         session.close()
 
 
-@pytest.mark.skipif(SKIP, reason=REASON)
 def test_all_new_tables_have_rls_forced():
     new_tables = [
         "projects", "deployments", "compute_resources", "kubernetes_resources",
@@ -93,7 +103,6 @@ def test_all_new_tables_have_rls_forced():
             assert n >= 1, f"{tbl} has no RLS policy"
 
 
-@pytest.mark.skipif(SKIP, reason=REASON)
 def test_migration_0008_0009_roundtrip_leaves_db_at_head():
     from alembic import command
     from alembic.config import Config

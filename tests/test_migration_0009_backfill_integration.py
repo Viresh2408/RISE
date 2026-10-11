@@ -11,6 +11,8 @@ pytestmark = pytest.mark.integration
 
 DB_URL = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/rise_dev")
 
+REASON = "Live PostgreSQL required for migration round-trip"
+
 
 def _pg_live() -> bool:
     try:
@@ -21,7 +23,12 @@ def _pg_live() -> bool:
         return False
 
 
-SKIP = not _pg_live()
+@pytest.fixture(scope="module", autouse=True)
+def _require_live_pg():
+    # Probe liveness at CALL time (fixture setup), never at import/collection, so
+    # plain unit collection opens no socket and cannot hang on a firewalled host.
+    if not _pg_live():
+        pytest.skip(REASON)
 
 
 def _migration_marker() -> str:
@@ -35,7 +42,6 @@ def _migration_marker() -> str:
     return mod._BACKFILL_MARKER
 
 
-@pytest.mark.skipif(SKIP, reason="Live PostgreSQL required for migration round-trip")
 def test_0009_creates_one_legacy_project_per_tenant_and_repoints_rows():
     cfg = Config("alembic.ini")
     os.environ["MIGRATION_DATABASE_URL"] = DB_URL

@@ -56,3 +56,34 @@ class SecurityFindingDTO(BaseModel):
     package: Optional[str] = None
     cve: Optional[str] = None
     runtime_impact: Optional[str] = None
+
+
+AlertState = Literal["firing", "resolved", "pending"]
+
+
+class AlertRuleDTO(BaseModel):
+    id: str
+    project_id: str
+    metric: str
+    comparator: str
+    threshold: float
+    duration_s: int = 0
+    severity: str
+    active: bool = True
+
+
+class AlertDTO(BaseModel):
+    id: str
+    project_id: str
+    rule_id: str
+    state: AlertState
+    started_at: str
+    resolved_at: Optional[str] = None
+
+
+class NotificationRuleDTO(BaseModel):
+    id: str
+    project_id: str
+    condition: str
+    channel: str
+    target: str

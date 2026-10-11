@@ -16,6 +16,7 @@ NEW_TABLES = [
     "projects",
     "deployments", "compute_resources", "kubernetes_resources",
     "health_snapshots", "security_findings",
+    "alert_rules", "alerts", "notification_rules",
 ]
 
 
@@ -107,6 +108,41 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
     )
 
+    op.create_table(
+        "alert_rules",
+        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
+        sa.Column("tenant_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("project_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("metric", sa.String(255), nullable=False),
+        sa.Column("comparator", sa.String(10), nullable=False),
+        sa.Column("threshold", sa.Float(), nullable=False),
+        sa.Column("duration_s", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("severity", sa.String(50), nullable=False),
+        sa.Column("active", sa.Boolean(), nullable=False, server_default=sa.text("true")),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+    )
+    op.create_table(
+        "alerts",
+        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
+        sa.Column("tenant_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("project_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("rule_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("alert_rules.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("state", sa.String(50), nullable=False),
+        sa.Column("started_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+        sa.Column("resolved_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.create_index("idx_alerts_project_state", "alerts", ["project_id", "state"])
+    op.create_table(
+        "notification_rules",
+        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
+        sa.Column("tenant_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("project_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("condition", sa.String(255), nullable=False),
+        sa.Column("channel", sa.String(100), nullable=False),
+        sa.Column("target", sa.String(512), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+    )
+
     _apply_rls_and_grants(NEW_TABLES)
 
     # project_id on existing scoped tables (nullable; backfilled in 0009).
@@ -123,6 +159,9 @@ def downgrade() -> None:
 
     _drop_rls(NEW_TABLES)
     # --- Task 2/3/4 insert their op.drop_table(...) calls here (reverse order) ---
+    op.drop_table("notification_rules")
+    op.drop_table("alerts")
+    op.drop_table("alert_rules")
     op.drop_table("security_findings")
     op.drop_table("health_snapshots")
     op.drop_table("kubernetes_resources")

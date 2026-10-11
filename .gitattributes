@@ -1,0 +1,22 @@
+# Normalize line endings across the repo: store LF in git, check out LF on
+# every platform. This fixes the recurring CRLF/LF churn on Windows that
+# repeatedly dirtied packages/rise-core/db/models.py (RiskPolicy / Approval /
+# create_audit_event) during WS-0 — the root-cause fix, so editors can no
+# longer silently flip a subset of lines.
+* text=auto eol=lf
+
+# Windows-only scripts that must keep CRLF:
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Common binaries (leave untouched; belt-and-suspenders over text=auto):
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.db binary
+*.woff binary
+*.woff2 binary

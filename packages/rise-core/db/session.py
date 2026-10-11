@@ -149,7 +149,9 @@ def project_session(
                 session.info["project_id"] = previous_project
 
 
-def project_scoped_query(session: Session, model: type, project_id: Any) -> Select:
+def project_scoped_query(session: Session, model: type[Any], project_id: Any) -> Select:
     """Build a project-scoped SELECT. Caller must already be inside tenant_session/
-    project_session so RLS scopes the tenant; this adds the project_id predicate."""
+    project_session so RLS scopes the tenant; this adds the project_id predicate.
+    `model` is a caller-supplied ORM class exposing a `project_id` column (typed
+    `type[Any]` so the column attribute is accessible on the dynamic class)."""
     return select(model).where(model.project_id == project_id)

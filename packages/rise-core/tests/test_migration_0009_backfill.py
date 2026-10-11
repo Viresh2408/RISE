@@ -42,6 +42,8 @@ def test_0009_backfill_round_trip_on_sqlite():
     svc_id = str(uuid.uuid4())
     inc_id = str(uuid.uuid4())
     rem_id = str(uuid.uuid4())
+    decoy_pid = str(uuid.uuid4())
+    decoy_svc_id = str(uuid.uuid4())
 
     with engine.begin() as conn:
         conn.execute(text("INSERT INTO tenants (id, name) VALUES (:i, 'With Rows')"),
@@ -64,31 +66,53 @@ def test_0009_backfill_round_trip_on_sqlite():
                  "VALUES (:i, :t, :inc, 'restart', '{}', 'low', 'pending')"),
             {"i": rem_id, "t": tenant_with_rows, "inc": inc_id},
         )
+        # Decoy: a REAL (non-backfill) project literally named "Legacy" with NO
+        # sentinel description, plus a service already pointing at it. Downgrade
+        # must leave both completely untouched.
+        conn.execute(
+            text("INSERT INTO projects "
+                 "(id, tenant_id, name, environment, status, tags, deploy_config, "
+                 " runtime_config, health_config) "
+                 "VALUES (:p, :t, 'Legacy', 'production', 'active', '[]', '{}', '{}', '{}')"),
+            {"p": decoy_pid, "t": tenant_with_rows},
+        )
+        conn.execute(
+            text("INSERT INTO services (id, tenant_id, name, environment, project_id) "
+                 "VALUES (:i, :t, 'legacy-named-svc', 'production', :p)"),
+            {"i": decoy_svc_id, "t": tenant_with_rows, "p": decoy_pid},
+        )
 
-    # --- upgrade: one Legacy project per tenant, scoped rows repointed ---
+    # --- upgrade: one backfill project per tenant, scoped rows repointed ---
     with engine.begin() as conn:
         mod._backfill_upgrade(conn)
 
+    marker = mod._BACKFILL_MARKER
     with engine.connect() as conn:
         for tid in (tenant_with_rows, tenant_empty):
             n = conn.execute(
-                text("SELECT count(*) FROM projects WHERE tenant_id = :t AND name = 'Legacy'"),
-                {"t": tid},
+                text("SELECT count(*) FROM projects WHERE tenant_id = :t AND description = :m"),
+                {"t": tid, "m": marker},
             ).scalar_one()
-            assert n == 1, f"tenant {tid} should have exactly one Legacy project, got {n}"
+            assert n == 1, f"tenant {tid} should have exactly one backfill project, got {n}"
 
         legacy_pid = conn.execute(
-            text("SELECT id FROM projects WHERE tenant_id = :t AND name = 'Legacy'"),
-            {"t": tenant_with_rows},
+            text("SELECT id FROM projects WHERE tenant_id = :t AND description = :m"),
+            {"t": tenant_with_rows, "m": marker},
         ).scalar_one()
+        assert legacy_pid != decoy_pid
         for tbl, rid in (("services", svc_id), ("incidents", inc_id),
                          ("remediation_actions", rem_id)):
             pid = conn.execute(
                 text(f"SELECT project_id FROM {tbl} WHERE id = :i"), {"i": rid}
             ).scalar_one()
-            assert pid == legacy_pid, f"{tbl} row not repointed to Legacy project"
+            assert pid == legacy_pid, f"{tbl} row not repointed to backfill project"
+        # The decoy row was already (non-NULL) pointed at the real project; the
+        # NULL-only upgrade must not touch it.
+        assert conn.execute(
+            text("SELECT project_id FROM services WHERE id = :i"), {"i": decoy_svc_id}
+        ).scalar_one() == decoy_pid
 
-    # --- downgrade: scoped rows nulled, Legacy projects removed ---
+    # --- downgrade: ONLY sentinel-stamped projects reversed; decoy untouched ---
     with engine.begin() as conn:
         mod._backfill_downgrade(conn)
 
@@ -100,8 +124,16 @@ def test_0009_backfill_round_trip_on_sqlite():
             ).scalar_one()
             assert pid is None, f"{tbl} project_id not cleared on downgrade"
         remaining = conn.execute(
-            text("SELECT count(*) FROM projects WHERE name = 'Legacy'")
+            text("SELECT count(*) FROM projects WHERE description = :m"), {"m": marker}
         ).scalar_one()
         assert remaining == 0
+        # The real project named "Legacy" (no sentinel) and its row survive.
+        assert conn.execute(
+            text("SELECT count(*) FROM projects WHERE id = :p AND name = 'Legacy'"),
+            {"p": decoy_pid},
+        ).scalar_one() == 1, "non-backfill 'Legacy' project must survive downgrade"
+        assert conn.execute(
+            text("SELECT project_id FROM services WHERE id = :i"), {"i": decoy_svc_id}
+        ).scalar_one() == decoy_pid, "non-backfill row's project_id must be unchanged"
 
     engine.dispose()

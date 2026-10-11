@@ -7,6 +7,8 @@ from typing import Any, Dict, Optional, Tuple
 from sqlalchemy import (
     Index,
     ForeignKey,
+    ForeignKeyConstraint,
+    UniqueConstraint,
     String,
     Text,
     Float,
@@ -101,7 +103,11 @@ class Service(Base):
         Boolean, nullable=False, default=False, server_default=text("false")
     )
     project_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
+        UUID(as_uuid=True), nullable=True
+    )
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="SET NULL"),
     )
 
 
@@ -153,10 +159,11 @@ class Incident(Base):
         UUID(as_uuid=True), ForeignKey("incidents.id", ondelete="SET NULL"), nullable=True
     )
     project_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
+        UUID(as_uuid=True), nullable=True
     )
 
     __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="SET NULL"),
         Index(
             "idx_incidents_tenant_status_sev_created",
             "tenant_id",
@@ -358,10 +365,11 @@ class RemediationAction(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     project_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
+        UUID(as_uuid=True), nullable=True
     )
 
     __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="SET NULL"),
         Index("idx_remediation_actions_incident_status", "incident_id", "status"),
     )
 
@@ -559,6 +567,7 @@ class Project(Base):
     )
 
     __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_projects_tenant_id"),
         Index("idx_projects_tenant_status", "tenant_id", "status"),
     )
 
@@ -570,7 +579,7 @@ class Deployment(Base):
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
     project_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+        UUID(as_uuid=True), nullable=False)
     version: Mapped[str] = mapped_column(String(255), nullable=False)
     commit_sha: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     author: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
@@ -579,7 +588,10 @@ class Deployment(Base):
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now())
 
-    __table_args__ = (Index("idx_deployments_project_started", "project_id", "started_at"),)
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
+        Index("idx_deployments_project_started", "project_id", "started_at"),
+    )
 
 
 class ComputeResource(Base):
@@ -589,13 +601,17 @@ class ComputeResource(Base):
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
     project_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+        UUID(as_uuid=True), nullable=False)
     kind: Mapped[str] = mapped_column(String(50), nullable=False)  # host|container|vm|cloud
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[str] = mapped_column(String(50), nullable=False)
     # DB column is "metadata"; the Python attr is renamed because DeclarativeBase
     # reserves the attribute name `metadata`.
     resource_metadata: Mapped[Dict[str, Any]] = mapped_column("metadata", JSONB, nullable=False, default=dict)
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
+    )
 
 
 class KubernetesResource(Base):
@@ -605,11 +621,15 @@ class KubernetesResource(Base):
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
     project_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+        UUID(as_uuid=True), nullable=False)
     kind: Mapped[str] = mapped_column(String(50), nullable=False)  # cluster|node|namespace|pod
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[str] = mapped_column(String(50), nullable=False)
     resource_metadata: Mapped[Dict[str, Any]] = mapped_column("metadata", JSONB, nullable=False, default=dict)
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
+    )
 
 
 class HealthSnapshot(Base):
@@ -619,7 +639,7 @@ class HealthSnapshot(Base):
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
     project_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+        UUID(as_uuid=True), nullable=False)
     # Optional: a snapshot may be project-wide rather than tied to one service.
     service_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("services.id", ondelete="SET NULL"), nullable=True)
@@ -630,7 +650,10 @@ class HealthSnapshot(Base):
     captured_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now())
 
-    __table_args__ = (Index("idx_health_snapshots_project_captured", "project_id", "captured_at"),)
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
+        Index("idx_health_snapshots_project_captured", "project_id", "captured_at"),
+    )
 
 
 class SecurityFinding(Base):
@@ -640,13 +663,17 @@ class SecurityFinding(Base):
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
     project_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+        UUID(as_uuid=True), nullable=False)
     severity: Mapped[str] = mapped_column(String(50), nullable=False)
     package: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     cve: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     runtime_impact: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
+    )
 
 
 class AlertRule(Base):
@@ -656,7 +683,7 @@ class AlertRule(Base):
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
     project_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+        UUID(as_uuid=True), nullable=False)
     metric: Mapped[str] = mapped_column(String(255), nullable=False)
     comparator: Mapped[str] = mapped_column(String(10), nullable=False)  # > < >= <= ==
     threshold: Mapped[float] = mapped_column(Float, nullable=False)
@@ -666,6 +693,10 @@ class AlertRule(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now())
 
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
+    )
+
 
 class Alert(Base):
     __tablename__ = "alerts"
@@ -674,7 +705,7 @@ class Alert(Base):
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
     project_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+        UUID(as_uuid=True), nullable=False)
     rule_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("alert_rules.id", ondelete="CASCADE"), nullable=False)
     state: Mapped[str] = mapped_column(String(50), nullable=False)  # firing|resolved|pending
@@ -682,7 +713,10 @@ class Alert(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now())
     resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    __table_args__ = (Index("idx_alerts_project_state", "project_id", "state"),)
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
+        Index("idx_alerts_project_state", "project_id", "state"),
+    )
 
 
 class NotificationRule(Base):
@@ -692,12 +726,16 @@ class NotificationRule(Base):
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
     project_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+        UUID(as_uuid=True), nullable=False)
     condition: Mapped[str] = mapped_column(String(255), nullable=False)
     channel: Mapped[str] = mapped_column(String(100), nullable=False)
     target: Mapped[str] = mapped_column(String(512), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
+    )
 
 
 class Secret(Base):
@@ -707,7 +745,7 @@ class Secret(Base):
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
     project_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+        UUID(as_uuid=True), nullable=False)
     key: Mapped[str] = mapped_column(String(255), nullable=False)
     provider: Mapped[str] = mapped_column(String(100), nullable=False)  # aws_secrets_manager|vault|env|...
     # A POINTER only: ARN / vault path / env-var name. RISE NEVER stores the value
@@ -717,6 +755,7 @@ class Secret(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now())
 
     __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
         Index("uq_secrets_tenant_project_key", "tenant_id", "project_id", "key", unique=True),
     )
 

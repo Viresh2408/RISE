@@ -55,6 +55,7 @@ def upgrade() -> None:
         sa.Column("status", sa.String(50), nullable=False, server_default="onboarding"),
         sa.Column("created_by", postgresql.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+        sa.UniqueConstraint("tenant_id", "id", name="uq_projects_tenant_id"),
     )
     op.create_index("idx_projects_tenant_status", "projects", ["tenant_id", "status"])
 
@@ -63,7 +64,8 @@ def upgrade() -> None:
         "deployments",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column("tenant_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("project_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("project_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
         sa.Column("version", sa.String(255), nullable=False),
         sa.Column("commit_sha", sa.String(64), nullable=True),
         sa.Column("author", sa.String(255), nullable=True),
@@ -78,7 +80,8 @@ def upgrade() -> None:
             _res_table,
             sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
             sa.Column("tenant_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
-            sa.Column("project_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("project_id", postgresql.UUID(as_uuid=True), nullable=False),
+            sa.ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
             sa.Column("kind", sa.String(50), nullable=False),
             sa.Column("name", sa.String(255), nullable=False),
             sa.Column("status", sa.String(50), nullable=False),
@@ -89,7 +92,8 @@ def upgrade() -> None:
         "health_snapshots",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column("tenant_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("project_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("project_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
         sa.Column("service_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("services.id", ondelete="SET NULL"), nullable=True),
         sa.Column("status", sa.String(50), nullable=False),
         sa.Column("summary", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")),
@@ -101,7 +105,8 @@ def upgrade() -> None:
         "security_findings",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column("tenant_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("project_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("project_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
         sa.Column("severity", sa.String(50), nullable=False),
         sa.Column("package", sa.String(255), nullable=True),
         sa.Column("cve", sa.String(100), nullable=True),
@@ -113,7 +118,8 @@ def upgrade() -> None:
         "alert_rules",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column("tenant_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("project_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("project_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
         sa.Column("metric", sa.String(255), nullable=False),
         sa.Column("comparator", sa.String(10), nullable=False),
         sa.Column("threshold", sa.Float(), nullable=False),
@@ -126,7 +132,8 @@ def upgrade() -> None:
         "alerts",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column("tenant_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("project_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("project_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
         sa.Column("rule_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("alert_rules.id", ondelete="CASCADE"), nullable=False),
         sa.Column("state", sa.String(50), nullable=False),
         sa.Column("started_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
@@ -137,7 +144,8 @@ def upgrade() -> None:
         "notification_rules",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column("tenant_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("project_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("project_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
         sa.Column("condition", sa.String(255), nullable=False),
         sa.Column("channel", sa.String(100), nullable=False),
         sa.Column("target", sa.String(512), nullable=False),
@@ -148,7 +156,8 @@ def upgrade() -> None:
         "secrets",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column("tenant_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("project_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("project_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
         sa.Column("key", sa.String(255), nullable=False),
         sa.Column("provider", sa.String(100), nullable=False),
         sa.Column("reference", sa.Text(), nullable=False),
@@ -176,14 +185,22 @@ def upgrade() -> None:
     _apply_rls_and_grants(NEW_TABLES)
 
     # project_id on existing scoped tables (nullable; backfilled in 0009).
+    # Composite FK (tenant_id, project_id) -> projects(tenant_id, id) enforces that a
+    # project_id can only reference a project IN THE SAME tenant. MATCH SIMPLE (the
+    # Postgres default) skips the check when project_id IS NULL, so legacy/backfilled
+    # null rows are unaffected and the guard fires only when project_id is set.
     for tbl in ("services", "incidents", "remediation_actions"):
-        op.add_column(tbl, sa.Column("project_id", postgresql.UUID(as_uuid=True),
-                                     sa.ForeignKey("projects.id", ondelete="SET NULL"), nullable=True))
+        op.add_column(tbl, sa.Column("project_id", postgresql.UUID(as_uuid=True), nullable=True))
         op.create_index(f"idx_{tbl}_project_id", tbl, ["project_id"])
+        op.create_foreign_key(
+            f"fk_{tbl}_project", tbl, "projects",
+            ["tenant_id", "project_id"], ["tenant_id", "id"], ondelete="SET NULL",
+        )
 
 
 def downgrade() -> None:
     for tbl in ("remediation_actions", "incidents", "services"):
+        op.drop_constraint(f"fk_{tbl}_project", tbl, type_="foreignkey")
         op.drop_index(f"idx_{tbl}_project_id", table_name=tbl)
         op.drop_column(tbl, "project_id")
 

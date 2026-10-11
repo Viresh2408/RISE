@@ -17,6 +17,7 @@ NEW_TABLES = [
     "deployments", "compute_resources", "kubernetes_resources",
     "health_snapshots", "security_findings",
     "alert_rules", "alerts", "notification_rules",
+    "secrets", "teams", "memberships",
 ]
 
 
@@ -143,6 +144,35 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
     )
 
+    op.create_table(
+        "secrets",
+        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
+        sa.Column("tenant_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("project_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("key", sa.String(255), nullable=False),
+        sa.Column("provider", sa.String(100), nullable=False),
+        sa.Column("reference", sa.Text(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+    )
+    op.create_index("uq_secrets_tenant_project_key", "secrets", ["tenant_id", "project_id", "key"], unique=True)
+    op.create_table(
+        "teams",
+        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
+        sa.Column("tenant_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("name", sa.String(255), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+    )
+    op.create_table(
+        "memberships",
+        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
+        sa.Column("tenant_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("team_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("teams.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("user_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("role", sa.String(50), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+    )
+    op.create_index("uq_memberships_team_user", "memberships", ["team_id", "user_id"], unique=True)
+
     _apply_rls_and_grants(NEW_TABLES)
 
     # project_id on existing scoped tables (nullable; backfilled in 0009).
@@ -159,6 +189,9 @@ def downgrade() -> None:
 
     _drop_rls(NEW_TABLES)
     # --- Task 2/3/4 insert their op.drop_table(...) calls here (reverse order) ---
+    op.drop_table("memberships")
+    op.drop_table("teams")
+    op.drop_table("secrets")
     op.drop_table("notification_rules")
     op.drop_table("alerts")
     op.drop_table("alert_rules")

@@ -87,3 +87,28 @@ class NotificationRuleDTO(BaseModel):
     condition: str
     channel: str
     target: str
+
+
+MemberRole = Literal["owner", "developer", "viewer"]
+
+
+class SecretRefDTO(BaseModel):
+    """Reference-only secret DTO — NEVER carries a value or ciphertext."""
+    id: str
+    project_id: str
+    key: str
+    provider: str
+    reference: str
+
+
+class TeamDTO(BaseModel):
+    id: str
+    name: str
+    created_at: str
+
+
+class MembershipDTO(BaseModel):
+    id: str
+    team_id: str
+    user_id: str
+    role: MemberRole

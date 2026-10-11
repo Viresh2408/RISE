@@ -14,6 +14,8 @@ depends_on = None
 # Tasks 2-4 append their table names here.
 NEW_TABLES = [
     "projects",
+    "deployments", "compute_resources", "kubernetes_resources",
+    "health_snapshots", "security_findings",
 ]
 
 
@@ -55,6 +57,55 @@ def upgrade() -> None:
     op.create_index("idx_projects_tenant_status", "projects", ["tenant_id", "status"])
 
     # --- Task 2/3/4 insert their op.create_table(...) calls here ---
+    op.create_table(
+        "deployments",
+        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
+        sa.Column("tenant_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("project_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("version", sa.String(255), nullable=False),
+        sa.Column("commit_sha", sa.String(64), nullable=True),
+        sa.Column("author", sa.String(255), nullable=True),
+        sa.Column("status", sa.String(50), nullable=False),
+        sa.Column("changed_files", postgresql.JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")),
+        sa.Column("started_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+    )
+    op.create_index("idx_deployments_project_started", "deployments", ["project_id", "started_at"])
+
+    for _res_table in ("compute_resources", "kubernetes_resources"):
+        op.create_table(
+            _res_table,
+            sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
+            sa.Column("tenant_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("project_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("kind", sa.String(50), nullable=False),
+            sa.Column("name", sa.String(255), nullable=False),
+            sa.Column("status", sa.String(50), nullable=False),
+            sa.Column("metadata", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")),
+        )
+
+    op.create_table(
+        "health_snapshots",
+        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
+        sa.Column("tenant_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("project_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("service_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("services.id", ondelete="SET NULL"), nullable=True),
+        sa.Column("status", sa.String(50), nullable=False),
+        sa.Column("summary", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")),
+        sa.Column("captured_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+    )
+    op.create_index("idx_health_snapshots_project_captured", "health_snapshots", ["project_id", "captured_at"])
+
+    op.create_table(
+        "security_findings",
+        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
+        sa.Column("tenant_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("project_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("severity", sa.String(50), nullable=False),
+        sa.Column("package", sa.String(255), nullable=True),
+        sa.Column("cve", sa.String(100), nullable=True),
+        sa.Column("runtime_impact", sa.Text(), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+    )
 
     _apply_rls_and_grants(NEW_TABLES)
 
@@ -72,5 +123,10 @@ def downgrade() -> None:
 
     _drop_rls(NEW_TABLES)
     # --- Task 2/3/4 insert their op.drop_table(...) calls here (reverse order) ---
+    op.drop_table("security_findings")
+    op.drop_table("health_snapshots")
+    op.drop_table("kubernetes_resources")
+    op.drop_table("compute_resources")
+    op.drop_table("deployments")
     op.drop_index("idx_projects_tenant_status", table_name="projects")
     op.drop_table("projects")

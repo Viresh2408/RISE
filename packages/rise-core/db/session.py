@@ -2,9 +2,10 @@ import os
 import logging
 import uuid
 from contextlib import contextmanager
-from typing import Generator, Optional
+from typing import Any, Generator, Optional
 
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import create_engine, event, text, select
+from sqlalchemy.sql import Select
 from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.pool import StaticPool
@@ -125,3 +126,30 @@ def tenant_session(tenant_id: str, db: Optional[Session] = None) -> Generator[Se
             db.execute(
                 text("SELECT set_config('app.current_tenant_id', '', true)"),
             )
+
+
+@contextmanager
+def project_session(
+    tenant_id: str, project_id: str, db: Optional[Session] = None
+) -> Generator[Session, None, None]:
+    """Scope a transaction to a tenant (RLS) AND stash the project for app-layer
+    filtering. project_id is advisory metadata on session.info — tenant isolation
+    stays DB-enforced via RLS; project isolation is enforced by project_scoped_query.
+    """
+    normalized_project = str(uuid.UUID(str(project_id)))
+    with tenant_session(tenant_id, db) as session:
+        previous_project = session.info.get("project_id")
+        session.info["project_id"] = normalized_project
+        try:
+            yield session
+        finally:
+            if previous_project is None:
+                session.info.pop("project_id", None)
+            else:
+                session.info["project_id"] = previous_project
+
+
+def project_scoped_query(session: Session, model: type, project_id: Any) -> Select:
+    """Build a project-scoped SELECT. Caller must already be inside tenant_session/
+    project_session so RLS scopes the tenant; this adds the project_id predicate."""
+    return select(model).where(model.project_id == project_id)

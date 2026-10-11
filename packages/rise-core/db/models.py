@@ -100,6 +100,9 @@ class Service(Base):
     is_auto_created: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
+    project_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
+    )
 
 
 class ServiceDependency(Base):
@@ -148,6 +151,9 @@ class Incident(Base):
     )
     related_incident_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("incidents.id", ondelete="SET NULL"), nullable=True
+    )
+    project_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
     )
 
     __table_args__ = (
@@ -351,6 +357,9 @@ class RemediationAction(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    project_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
+    )
 
     __table_args__ = (
         Index("idx_remediation_actions_incident_status", "incident_id", "status"),
@@ -520,6 +529,37 @@ class AuditEvent(Base):
     __table_args__ = (
         Index("idx_audit_events_tenant_created", "tenant_id", text("created_at DESC")),
         Index("idx_audit_events_incident_id", "incident_id"),
+    )
+
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    tags: Mapped[Dict[str, Any]] = mapped_column(JSONB, nullable=False, default=list)
+    environment: Mapped[str] = mapped_column(String(100), nullable=False)
+    repo_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    default_branch: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    deploy_config: Mapped[Dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    runtime_config: Mapped[Dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    health_config: Mapped[Dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(String(50), nullable=False, default="onboarding")
+    created_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        Index("idx_projects_tenant_status", "tenant_id", "status"),
     )
 
 

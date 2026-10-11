@@ -1,5 +1,7 @@
+import importlib.util
 import os
-import uuid
+from pathlib import Path
+
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -22,11 +24,23 @@ def _pg_live() -> bool:
 SKIP = not _pg_live()
 
 
+def _migration_marker() -> str:
+    """Read the durable backfill sentinel straight from the 0009 migration module
+    so the post-downgrade count keys on `description`, not the (collision-prone) name."""
+    repo_root = Path(__file__).resolve().parents[1]
+    path = repo_root / "db" / "migrations" / "versions" / "0009_backfill_project_scope.py"
+    spec = importlib.util.spec_from_file_location("mig_0009_int", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod._BACKFILL_MARKER
+
+
 @pytest.mark.skipif(SKIP, reason="Live PostgreSQL required for migration round-trip")
 def test_0009_creates_one_legacy_project_per_tenant_and_repoints_rows():
     cfg = Config("alembic.ini")
     os.environ["MIGRATION_DATABASE_URL"] = DB_URL
     engine = create_engine(DB_URL)
+    marker = _migration_marker()
     try:
         command.downgrade(cfg, "base")
         command.upgrade(cfg, "0008_project_aggregate")
@@ -42,9 +56,10 @@ def test_0009_creates_one_legacy_project_per_tenant_and_repoints_rows():
 
         command.upgrade(cfg, "0009_backfill_project_scope")
         with engine.connect() as conn:
+            # Key the backfill count on the sentinel description, not the name.
             n = conn.execute(text(
-                "SELECT count(*) FROM projects WHERE tenant_id = :t AND name = 'Legacy'"),
-                {"t": tid}).scalar_one()
+                "SELECT count(*) FROM projects WHERE tenant_id = :t AND description = :m"),
+                {"t": tid, "m": marker}).scalar_one()
             assert n == 1
             svc_pid = conn.execute(text("SELECT project_id FROM services WHERE id = :s"),
                                    {"s": sid}).scalar_one()
@@ -52,12 +67,35 @@ def test_0009_creates_one_legacy_project_per_tenant_and_repoints_rows():
                                    {"i": iid}).scalar_one()
             assert svc_pid is not None and inc_pid == svc_pid
 
+        # Decoy: a REAL (non-backfill) project literally named 'Legacy' with NO
+        # sentinel description, plus a service already pointing at it. The
+        # sentinel-scoped downgrade must leave both completely untouched. Mirrors
+        # the SQLite round-trip decoy in packages/rise-core/tests.
+        with engine.begin() as conn:
+            decoy_pid = conn.execute(text(
+                "INSERT INTO projects (tenant_id, name, environment, status) "
+                "VALUES (:t, 'Legacy', 'production', 'monitoring') RETURNING id"),
+                {"t": tid}).scalar_one()
+            decoy_sid = conn.execute(text(
+                "INSERT INTO services (tenant_id, name, environment, project_id) "
+                "VALUES (:t, 'legacy-named-svc', 'production', :p) RETURNING id"),
+                {"t": tid, "p": decoy_pid}).scalar_one()
+
         command.downgrade(cfg, "0008_project_aggregate")
         with engine.connect() as conn:
             assert conn.execute(text("SELECT project_id FROM incidents WHERE id = :i"),
                                 {"i": iid}).scalar_one() is None
-            assert conn.execute(text("SELECT count(*) FROM projects WHERE name = 'Legacy'"),
-                                ).scalar_one() == 0
+            # Backfill projects reversed — keyed on the sentinel description. A
+            # name-based count would be WRONG here: the decoy named 'Legacy' survives.
+            assert conn.execute(text("SELECT count(*) FROM projects WHERE description = :m"),
+                                {"m": marker}).scalar_one() == 0
+            # The non-backfill 'Legacy' project and its row survive untouched.
+            assert conn.execute(text(
+                "SELECT count(*) FROM projects WHERE id = :p AND name = 'Legacy'"),
+                {"p": decoy_pid}).scalar_one() == 1, "decoy 'Legacy' project must survive downgrade"
+            assert conn.execute(text("SELECT project_id FROM services WHERE id = :s"),
+                                {"s": decoy_sid}).scalar_one() == decoy_pid, \
+                "decoy row's project_id must be unchanged by the sentinel-scoped downgrade"
     finally:
         command.downgrade(cfg, "base")
         engine.dispose()

@@ -103,5 +103,10 @@ def test_0009_creates_one_legacy_project_per_tenant_and_repoints_rows():
                                 {"s": decoy_sid}).scalar_one() == decoy_pid, \
                 "decoy row's project_id must be unchanged by the sentinel-scoped downgrade"
     finally:
-        command.downgrade(cfg, "base")
+        # Leave the shared Postgres DB AT HEAD so sibling integration tests collected
+        # after this one in the same process still have their schema. A downgrade-to-base
+        # here DROPS ALL TABLES and breaks suite composability (later tests then fail with
+        # relation "tenants" does not exist). The reversibility of 0009 is already
+        # exercised above by the sentinel-scoped downgrade to 0008_project_aggregate.
+        command.upgrade(cfg, "head")
         engine.dispose()

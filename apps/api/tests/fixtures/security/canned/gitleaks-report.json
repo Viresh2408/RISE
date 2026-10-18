@@ -1,0 +1,20 @@
+[
+  {
+    "Description": "{\"generic-api-key\", \"\", \"api_key\", \"token\"}",
+    "StartLine": 12,
+    "EndLine": 12,
+    "StartColumn": 15,
+    "EndColumn": 58,
+    "Match": "GITHUB_TOKEN = \"ghp_Qj6Kx2mBv8PtY3Rw9Ls4Zn7Hf1Dc5Gh0AeUa\"",
+    "Secret": "ghp_Qj6Kx2mBv8PtY3Rw9Ls4Zn7Hf1Dc5Gh0AeUa",
+    "File": "src/app.py",
+    "SymlinkFile": "",
+    "Commit": "0000000000000000000000000000000000000000",
+    "Entropies": [],
+    "Engine": 1,
+    "Decoder": "Plain",
+    "RuleID": "github-pat",
+    "ExclusiveResult": null,
+    "Fingerprint": "src/app.py:github-pat:12"
+  }
+]

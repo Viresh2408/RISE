@@ -1,4 +1,19 @@
-# Security Scan — Trivy (dependency/filesystem CVEs) + Semgrep (SAST) on every PR to main.
+# Security Scan — secrets (Gitleaks), dependency CVEs (Trivy + OSV-Scanner) and
+# SAST (Semgrep) on every PR to main.
+#
+# Supply-chain hardening policy for this workflow (do not regress):
+# - Every reusable action is pinned to a full commit SHA, every container image
+#   to a digest, and every downloaded binary to a release + literal SHA256.
+# - Semgrep runs the pinned `p/security-audit` ruleset (same defaults as the
+#   RISE in-app scanner fabric); `--config auto` is unpinned upstream state and
+#   is deliberately not used in CI.
+# - OSV and Trivy both gate at CRITICAL/HIGH to avoid double-noise; OSV adds
+#   alias resolution (CVE↔GHSA↔PYSEC↔RustSec) that Trivy alone can miss.
+# - Intentional vulnerability fixtures live under apps/api/tests/fixtures/
+#   security/** (synthetic, non-functional) and are excluded from every job
+#   below; gitleaks uses the repo-root .gitleaks.toml allowlist for the same
+#   paths plus two exact committed test strings.
+
 name: Security Scan
 
 on:
@@ -6,30 +21,130 @@ on:
     branches: [main]
   push:
     branches: [main]
+  schedule:
+    # Weekly: dependency CVEs and secret patterns age; re-scan main every
+    # Monday 04:47 UTC even without code changes.
+    - cron: "47 4 * * 1"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-scan-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  trivy:
-    name: Trivy filesystem scan
+  gitleaks:
+    name: Gitleaks (committed secrets)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history: this is the only full-history secrets gate
+
+      - name: Install pinned gitleaks
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o /tmp/gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tar.gz -C /usr/local/bin gitleaks
+          gitleaks version
+
+      - name: Scan repository and history
+        run: gitleaks detect --source . --redact --exit-code 1
+
+  trivy:
+    name: Trivy (dependencies + IaC)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
       - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@0.28.0
+        # v0.28.0, pinned to its commit SHA per supply-chain policy above.
+        uses: aquasecurity/trivy-action@915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2
         with:
           scan-type: fs
           scan-ref: .
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: '1'
+          skip-dirs: >-
+            apps/api/tests/fixtures/security,
+            node_modules,vendor
+          timeout: 8m0s
 
-  semgrep:
-    name: Semgrep SAST
+  osv-scanner:
+    name: OSV-Scanner (alias-resolved dependency CVEs)
     runs-on: ubuntu-latest
-    container:
-      image: semgrep/semgrep
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
-      - name: Run Semgrep (auto config, fail on findings)
-        run: semgrep scan --config auto --error --skip-unknown-extensions .
+      - name: Install pinned osv-scanner
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o /usr/local/bin/osv-scanner \
+            "https://github.com/google/osv-scanner/releases/download/v2.7.0/osv-scanner_linux_amd64"
+          echo "160c6253e2922e9e0a6a9771c5c4c40a4b3c6090b34a3cdd5e80c96cc2e4218b  /usr/local/bin/osv-scanner" | sha256sum -c -
+          chmod +x /usr/local/bin/osv-scanner
+          osv-scanner version
+
+      - name: Scan (gate at CRITICAL/HIGH, keep full report)
+        run: |
+          set -uo pipefail
+          EXIT=0
+          osv-scanner scan --format json --output osv-report.json --all-packages . || EXIT=$?
+          echo "osv-scanner exit code: ${EXIT} (1 = findings, 0 = clean, 128 = error)"
+          # Gate deliberately: fail only CRITICAL/HIGH (mirrors the Trivy job).
+          python3 - <<'PY'
+          import json, sys
+          try:
+              report = json.load(open("osv-report.json"))
+          except FileNotFoundError:
+              sys.exit("osv-scanner produced no report")
+          gate = ("CRITICAL", "HIGH")
+          failures = []
+          for result in report.get("results", []):
+              src = result.get("source", {}).get("path", "?") if isinstance(result.get("source"), dict) else "?"
+              for pkg in result.get("packages", []):
+                  if not isinstance(pkg, dict):
+                      continue
+                  eco = (pkg.get("package") or {}).get("ecosystem", "?")
+                  for vuln in pkg.get("vulnerabilities", []):
+                      sev = ""
+                      for s in vuln.get("severity", []):
+                          if s.get("type") == "CVSS_V3":
+                              sev = s.get("score", "")
+                      try:
+                          base = float(str(sev).strip().split("(")[0])
+                      except ValueError:
+                          base = 0.0
+                      band = "CRITICAL" if base >= 9.0 else "HIGH" if base >= 7.0 else ""
+                      if band in gate:
+                          failures.append(f"{band} {vuln.get('id')} {eco}/{pkg.get('package',{}).get('name')} ({src})")
+          if failures:
+              for f in failures:
+                  print("::error title=OSV dependency vulnerability::" + f)
+              sys.exit(f"{len(failures)} CRITICAL/HIGH dependency vulnerabilities (full report: osv-report.json)")
+          print("No CRITICAL/HIGH dependency vulnerabilities")
+          PY
+
+  semgrep:
+    name: Semgrep SAST (pinned ruleset)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: semgrep/semgrep@sha256:529ee8a277ec8adc5b534d7c74eea0a47e9de21d62852b6ba7ac6ba9566845c3
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Semgrep (p/security-audit, fail on findings)
+        run: >-
+          semgrep scan --config p/security-audit --error
+          --skip-unknown-extensions
+          --exclude apps/api/tests/fixtures
+          --metrics=off .

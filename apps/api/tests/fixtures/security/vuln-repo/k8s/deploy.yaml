@@ -1,0 +1,25 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rise-scan-fixture-deployment
+  namespace: fixture
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fixture
+  template:
+    metadata:
+      labels:
+        app: fixture
+    spec:
+      containers:
+        - name: fixture-container
+          image: nginx:1.14.2
+          securityContext:
+            privileged: true
+            runAsUser: 0
+            allowPrivilegeEscalation: true
+          env:
+            - name: API_TOKEN
+              value: not-a-real-token

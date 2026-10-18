@@ -1,0 +1,40 @@
+{
+  "version": "1.112.0",
+  "errors": [],
+  "paths": {
+    "scanned": ["src/app.py"],
+    "skipped": []
+  },
+  "results": [
+    {
+      "check_id": "python.lang.security.audit.eval-detected.eval-detected",
+      "path": "src/app.py",
+      "start": { "line": 18, "col": 12 },
+      "end": { "line": 18, "col": 24 },
+      "extra": {
+        "message": "Detected the use of eval(), which can be dangerous if used to \"evaluate dynamic content. If you need to use dynamic content, consider using the ast module to parse the data and then convert to their appropriate types.",
+        "lines": "    return eval(expr)",
+        "severity": "WARNING",
+        "fix": "",
+        "metadata": {
+          "confidence": "HIGH"
+        }
+      }
+    },
+    {
+      "check_id": "python.lang.security.audit.subprocess-shell-true.subprocess-shell-true",
+      "path": "src/app.py",
+      "start": { "line": 24, "col": 5 },
+      "end": { "line": 24, "col": 48 },
+      "extra": {
+        "message": "Found subprocess with shell=True. Use a more specific control flow when spawning a child process.",
+        "lines": "    subprocess.run(\"echo \" + arg, shell=True)",
+        "severity": "WARNING",
+        "fix": "",
+        "metadata": {
+          "confidence": "HIGH"
+        }
+      }
+    }
+  ]
+}

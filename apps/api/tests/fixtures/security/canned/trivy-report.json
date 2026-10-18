@@ -1,0 +1,79 @@
+{
+  "SchemaVersion": 2,
+  "ArtifactName": "rise-scan-workdir",
+  "ArtifactType": "filesystem",
+  "Metadata": { "OS": { "Family": "", "Name": "" } },
+  "Results": [
+    {
+      "Target": "requirements.txt",
+      "Class": "lang-pkgs",
+      "Type": "python-pkg",
+      "PkgPath": "",
+      "MisconfSummary": { "Success": 0, "Failure": 0 },
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2018-18074",
+          "PkgName": "requests",
+          "InstalledVersion": "2.19.0",
+          "FixedVersion": "2.20.0",
+          "Status": "fixed",
+          "SeveritySource": "nvd",
+          "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2018-18074",
+          "Title": "python-requests: improperly used credentials",
+          "Description": "An issue was discovered in requests before 2.20.0.",
+          "Severity": "HIGH",
+          "References": [
+            "https://github.com/psf/requests",
+            "https://nvd.nist.gov/vuln/detail/CVE-2018-18074"
+          ]
+        },
+        {
+          "VulnerabilityID": "CVE-2026-25645",
+          "PkgName": "requests",
+          "InstalledVersion": "2.19.0",
+          "FixedVersion": "2.32.5",
+          "Status": "fixed",
+          "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-25645",
+          "Title": "requests: unexpected information disclosure",
+          "Description": "A vulnerability was found in the redirect handling of the requests library.",
+          "Severity": "MEDIUM",
+          "References": []
+        }
+      ]
+    },
+    {
+      "Target": "k8s/deploy.yaml",
+      "Class": "config",
+      "Type": "kubernetes-securitycheck",
+      "PkgPath": "",
+      "Misconfigurations": [
+        {
+          "Type": "Kubernetes Security check",
+          "ID": "KSV104",
+          "AVDID": "AVD-KSV-0104",
+          "Namespace": "kubernetes",
+          "Query": "input.spec.template.spec.containers[].securityContext",
+          "Title": "Container runs with NET_ADMIN",
+          "Description": "In Linux, the NET_ADMIN capability allows configuration of admin-related operations such as enabling/disabling interfaces and firewalls.",
+          "Message": "Container 'fixture-container' has excessive capabilities assigned",
+          "Resolution": "Remove the NET_ADMIN capability from configuration",
+          "Severity": "HIGH",
+          "PrimaryURL": "https://avd.aquasec.com/misconfig/kubernetes/ksv104.md",
+          "Status": "FAIL",
+          "CauseMetadata": {
+            "StartLine": 16,
+            "EndLine": 20,
+            "Code": {
+              "Lines": [
+                {
+                  "Number": 18,
+                  "Content": "            privileged: true"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

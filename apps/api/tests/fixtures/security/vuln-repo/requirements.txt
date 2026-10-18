@@ -1,0 +1,3 @@
+# Never installed; exists only as a scanner fixture (SCA test data).
+requests==2.19.0
+flask==0.12.2

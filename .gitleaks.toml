@@ -1,0 +1,35 @@
+# RISE gitleaks configuration (repo-wide scanning).
+#
+# Extends the default gitleaks rule set. The allowlist below exists solely for:
+#  1. Security-scan test fixtures that intentionally contain SYNTHETIC,
+#     non-functional credentials, used to exercise the scanner integration.
+#  2. Gitignored local build artifacts (.next, .ruff_cache, ...) which are
+#     never present in CI checkouts but clutter local (--no-git) runs.
+#  3. Two exact synthetic strings used by committed unit tests (see comments).
+#
+# Real secrets are NOT allowlisted: `.env`, `.env.local` and every other file
+# remain gated. The RISE scanner fabric (security_scanners adapters) passes a
+# repo's own .gitleaks.toml when it ships one and falls back to defaults
+# otherwise, so this file does not relax scanning of user repositories.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fixtures with synthetic secrets, local build artifacts, committed test-string literals"
+paths = [
+  # Intentional vulnerability fixtures (synthetic secrets only)
+  '''(?i)(^|/)apps/api/tests/fixtures/security/.*''',
+  '''(?i)(^|/)tests/(.*/)?fixtures/(security|security_scanners)/.*''',
+  # Local build/caching artifacts (gitignored; absent in CI)
+  '''(^|/)apps/dashboard/\.next/.*''',
+  '''(^|/)\.ruff_cache/.*''',
+  '''(^|/)\.pytest_cache/.*''',
+  '''(^|/)\.mypy_cache/.*''',
+  '''(^|/)node_modules/.*''',
+]
+regexes = [
+  # Exact synthetic strings from committed unit tests (not real credentials).
+  '''idempotency-uuid-12345''',
+  '''gho_test_insufficient_scope_12345''',
+]

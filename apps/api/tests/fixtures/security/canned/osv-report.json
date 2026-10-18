@@ -1,0 +1,89 @@
+{
+  "version": 2,
+  "results": [
+    {
+      "source": {
+        "path": "requirements.txt",
+        "type": "lockfile"
+      },
+      "packages": [
+        {
+          "package": {
+            "ecosystem": "PyPI",
+            "name": "requests",
+            "version": "2.19.0"
+          },
+          "vulnerabilities": [
+            {
+              "id": "CVE-2018-18074",
+              "aliases": ["PYSEC-2018-41"],
+              "summary": "Wrap-up of the redirect disclosure in requests before 2.20.0",
+              "severity": [
+                {
+                  "type": "CVSS_V3",
+                  "score": "8.1"
+                }
+              ],
+              "affected": [
+                {
+                  "package": {
+                    "name": "requests",
+                    "ecosystem": "PyPI"
+                  },
+                  "ranges": [
+                    {
+                      "type": "SEMVER",
+                      "repo": "https://github.com/psf/requests",
+                      "events": [
+                        { "introduced": "0" },
+                        { "fixed": "2.20.0" }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "package": {
+            "ecosystem": "PyPI",
+            "name": "flask",
+            "version": "0.12.2"
+          },
+          "vulnerabilities": [
+            {
+              "id": "CVE-2018-1000656",
+              "aliases": ["GHSA-9f6x-jgw5-33rg", "PYSEC-2018-59"],
+              "summary": "Open redirect vulnerability in flask with attacker-controlled session",
+              "severity": [
+                {
+                  "type": "CVSS_V3",
+                  "score": "7.5"
+                }
+              ],
+              "affected": [
+                {
+                  "package": {
+                    "name": "flask",
+                    "ecosystem": "PyPI"
+                  },
+                  "ranges": [
+                    {
+                      "type": "SEMVER",
+                      "repo": "https://github.com/pallets/flask",
+                      "events": [
+                        { "introduced": "0" },
+                        { "fixed": "1.0.0" }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -46,6 +46,41 @@ def _init_engine() -> Engine:
                 from db.base import Base
                 import db.models  # noqa: F401 — registers all tables in Base.metadata
                 Base.metadata.create_all(bind=sqlite_engine)
+                # Additive columns for pre-existing dev DBs (migration 0010
+                # equivalent; create_all does not ALTER existing tables).
+                from sqlalchemy import inspect as _inspect, text as _text
+                _cols = {c["name"] for c in _inspect(sqlite_engine).get_columns("projects")} \
+                    if _inspect(sqlite_engine).has_table("projects") else set()
+                _missing = {
+                    "monitoring_enabled": "BOOLEAN NOT NULL DEFAULT 1",
+                    "last_commit_sha": "VARCHAR(64)",
+                    "last_scan_status": "VARCHAR(50)",
+                    "last_scan_at": "DATETIME",
+                    "last_error": "TEXT",
+                    "consecutive_failures": "INTEGER NOT NULL DEFAULT 0",
+                    "next_scan_at": "DATETIME",
+                }
+                with sqlite_engine.begin() as _conn:
+                    for _name, _ddl in _missing.items():
+                        if _name not in _cols:
+                            _conn.execute(_text(f"ALTER TABLE projects ADD COLUMN {_name} {_ddl}"))
+                # Migration 0011 equivalent: verification lifecycle columns for
+                # pre-existing SQLite dev databases (create_all only covers NEW
+                # tables, not ALTER on existing ones).
+                _vr_cols = {c["name"] for c in _inspect(sqlite_engine).get_columns("verification_results")} \
+                    if _inspect(sqlite_engine).has_table("verification_results") else set()
+                _vr_missing = {
+                    "lifecycle_state": "VARCHAR(50)",
+                    "fix_completed_at": "DATETIME",
+                    "commit_sha": "VARCHAR(64)",
+                    "settle_deadline": "DATETIME",
+                    "attempts": "INTEGER NOT NULL DEFAULT 1",
+                }
+                with sqlite_engine.begin() as _conn:
+                    for _name, _ddl in _vr_missing.items():
+                        if _name not in _vr_cols:
+                            _conn.execute(_text(
+                                f"ALTER TABLE verification_results ADD COLUMN {_name} {_ddl}"))
             except Exception as e:
                 logger.warning("Could not auto-create SQLite tables: %s", e)
             return sqlite_engine

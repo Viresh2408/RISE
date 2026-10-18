@@ -1,4 +1,4 @@
-# RISE (Reliability & Incident Self-Healing Engine)
+# RISE (Resilient Incident & Remediation System Engine)
 ## Architecture, Data Flow, Implementation Status & Operational Audit
 
 ---
@@ -16,6 +16,22 @@
 > - **Runtime footprint.** Celery runs a **single** beat task (`check_approval_sla_timeout_task`), not the LangGraph workers. The `apps/agents` container is **liveness-only** (compiles the graph as a fail-loud check; serves `/healthz`); it does **not** accept incident traffic.
 > - **LLM providers.** Only **Gemini, OpenAI, Ollama, Groq** adapters exist (`llm_gateway/providers.py`). "Anthropic" / "Claude" / "Bedrock" references below are **not** implemented.
 > - **Test count unverified.** The "560+ tests" figure (§2.1) is **not** independently verified in this pass.
+>
+> **2026-10-14 hardening addendum (recommended-order items 1–6, uncommitted worktree):**
+> - **WS-7 bounded + project-validated**: transient failures are delivery-counted and DLQ'd after `EVENTS_MAX_DELIVERIES` (strict, acked); the consumer validates persisted tenant/project/event rows before any graph run; no request-time direct graph trigger remains (lifespan consumer only).
+> - **Project-aware ingestion**: webhooks resolve project first (hint → repo match → single-project fallback); project-enabled tenants with no match are DLQ'd (`project_unresolved`) — no new project-less incidents. Detection-loop incidents publish `event_id` + `project_id` to `stream:events`.
+> - **Telemetry heartbeat**: each detection cycle persists one `HealthSnapshot` aggregate per monitored project; Alertmanager secret accepted via header, bearer, or `?secret=` plus relay example.
+> - **WS-4 re-verified**: `MANUAL_PLAN_REQUIRED` without a validated diff, configured health/error signal, unmeasured/unreachable → failed + rollback, settle-window gating.
+> - **Frontend**: 28/28 vitest + `next build` green (project wizard/breadth, Azure palette, proxy, register).
+> - **WS-6 E2E**: offline `eval/e2e/run_demo.py` green with LIVE/FIXTURE labels; live Playwright specs gated on `RISE_LIVE_E2E=1` against the compose stack.
+>
+> **2026-10-12 spec-alignment addendum — the following audit bullets are now SUPERSEDED:**
+> - *"No consumer subscribes to `stream:events`"*: a durable consumer-group reader exists (`apps/agents/src/workers/event_consumer.py` — XACK-after-processing, reclaim, idempotency, DLQ, `PostgresSaver`). Alerts start the graph without a manual trigger (approval gate unchanged). ADR-009.
+> - *"`mcp-observability` is a README-only stub"*: implemented for real (`query_prometheus`/`query_loki`/`query_alertmanager` against live backends; unreachable raises honestly). `mcp-knowledge` remains a stub.
+> - *"The real PR path commits templated patches"* (P0-1): closed — `commit_remediation_to_github` accepts the validated LLM diff; target file resolved from root-cause evidence, no default.
+> - *"Post-remediation metrics are hardcoded sentinels"*: closed for project-scoped incidents — live Prometheus re-measurement after a settle window (scrape_interval + alert `for:` + margin); unreachable/stale forces failed + rollback. Simulated security actions remain audited no-ops by design.
+> - *Dashboard*: Next.js **15.5.24**, light-Azure theme, project-nested routes (`/projects`, `/projects/new`, `/projects/[id]` + services/deployments/metrics/logs/insights/settings).
+> - *Test count*: collection verified at **562 tests** across `apps/api/tests`, `apps/agents/tests`, `packages/rise-core/tests` plus key root suites (2026-10-12; full-suite single-run timing is a CI-sharding concern, not a count concern).
 
 ---
 
@@ -60,7 +76,7 @@
    - OpenAPI 3.1 specification compliance (`apps/api/openapi.yaml`).
 
 6. **Dashboard UI (`apps/dashboard/`)**:
-   - **Next.js 14** (App Router), Tailwind CSS, Lucide icons, Recharts, and Radix UI components.
+   - **Next.js 15.5.24** (App Router), Tailwind CSS, Lucide icons, Recharts, and Radix UI components.
    - **Incidents Console** (`/incidents`): Real-time list, severity filtering, status badges, MTTR stats.
    - **Incident Workspace** (`/incidents/[id]`): Multi-agent timeline, RCA breakdown, impact matrix, action plan execution steps, live execution logs, and manual approval/rollback controls.
    - **Knowledge Base** (`/knowledge`): Runbook library, vector embeddings, similarity lookups.
@@ -73,11 +89,11 @@
    - **GitHub MCP** *(simulation fixture only — ADR-004; fails closed in staging/prod)*: Real branch/commit/PR writes go through `apps/api/src/services/github_service.py`, not this server.
    - **AWS MCP**: ECS service updates, Lambda function rollbacks, AutoScaling group adjustments.
    - **Slack MCP**: Post interactive incident cards, update block messages, manage approval channels.
-   - **Observability MCP** *(not implemented)*: README-only stub directory (no server module); the gateway allow-lists its tool names but raises a not-implemented error if dispatched.
+   - **Observability MCP** *(implemented 2026-10-12: real Prometheus/Loki/Alertmanager read-through; unreachable backends raise honestly)*.
    - **Knowledge MCP** *(not implemented)*: README-only stub directory (gateway raises not-implemented). A separate in-process Qdrant knowledge *service* exists at `packages/rise-core/knowledge_service/` — it is not an MCP server.
 
 8. **Comprehensive Testing & Evaluation Suite**:
-   - **Automated test suite** covering unit, integration, chaos resilience, security injection, and schema compliance. *(The previously stated "560+ tests" count is unverified in this audit — run the suite to confirm a number before citing one.)*
+   - **Automated test suite** covering unit, integration, chaos resilience, security injection, and schema compliance. *(Collection verified 2026-10-12 at 562 tests across the main suites.)*
    - **Phase 5 Eval Suite (`eval/run_eval.py`)**: 20 Orchestration Certification Scenarios (100% state-machine routing certification; distinct from the separate Live RCA Benchmark Pilot in `eval/rca_judge.py`) and 10 Adversarial Injection Scenarios (0 false auto-approvals).
 
 ---
@@ -161,7 +177,7 @@ graph TB
     end
 
     subgraph "Frontend Console (apps/dashboard)"
-        UI["Next.js 14 Management Console<br/>(Incidents, Policies, Knowledge, Reports)"]
+        UI["Next.js 15 Management Console<br/>(Incidents, Policies, Knowledge, Reports)"]
     end
 
     subgraph "State & Knowledge Storage"
@@ -315,7 +331,7 @@ c:\Project\RISE\
 │   │       ├── routers\         # webhooks, incidents, actions, policies, knowledge, reports
 │   │       ├── deps\            # Cryptographic signature auth, DB sessions, rate limiting
 │   │       └── middleware\      # OPA enforcement, correlation IDs, error handlers
-│   └── dashboard\               # Next.js 14 Web Frontend
+│   └── dashboard\               # Next.js 15 Web Frontend
 │       ├── app\                 # Incidents, Policies, Knowledge, Integrations, Reports, Login
 │       ├── components\          # UI cards, Timeline, Diff viewer, Metric charts, Action triggers
 │       └── lib\                 # API client, TypeScript definitions, state hooks

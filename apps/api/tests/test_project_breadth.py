@@ -1,0 +1,173 @@
+"""Breadth endpoints: project-scoped lists, rules, logs proxy, teams."""
+
+from __future__ import annotations
+
+import os
+import time
+import uuid
+
+os.environ.setdefault("SUPABASE_JWT_SECRET", "test-supabase-secret-rise-unit-tests")
+os.environ.setdefault("ENVIRONMENT", "test")
+os.environ.setdefault("SLACK_SIGNING_SECRET", "test-slack-signing-secret")
+os.environ.setdefault("GITHUB_WEBHOOK_SECRET", "test-github-secret")
+os.environ.setdefault("ALERTMANAGER_WEBHOOK_SECRET", "test-alertmanager-secret")
+
+import jwt
+import pytest
+from unittest.mock import MagicMock
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from db.base import Base
+from db.models import Deployment, Project, SecurityFinding, Service, Tenant
+from apps.api.src.deps.db import get_db
+from apps.api.src.deps.redis import get_redis_client
+
+from fastapi.testclient import TestClient
+from apps.api.src.main import app
+
+_TEST_SECRET = "test-supabase-secret-rise-unit-tests"
+_TENANT_A = uuid.UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+_TENANT_B = uuid.UUID("bbbbbbbb-cccc-dddd-eeee-ffffffffffff")
+
+_engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False},
+                         poolclass=StaticPool)
+_Session = sessionmaker(autocommit=False, autoflush=False, bind=_engine)
+Base.metadata.create_all(bind=_engine)
+
+
+def _override_db():
+    db = _Session()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def _override_redis():
+    yield MagicMock()
+
+
+@pytest.fixture(autouse=True)
+def _inject():
+    app.dependency_overrides[get_db] = _override_db
+    app.dependency_overrides[get_redis_client] = _override_redis
+    with _Session() as db:
+        for t, name in ((_TENANT_A, "A"), (_TENANT_B, "B")):
+            if db.get(Tenant, t) is None:
+                db.add(Tenant(id=t, name=name))
+        db.commit()
+    yield
+    app.dependency_overrides.clear()
+
+
+client = TestClient(app, raise_server_exceptions=True)
+
+
+def _headers(tenant: uuid.UUID, roles=("viewer",)):
+    token = jwt.encode({"sub": "u", "roles": list(roles), "tenant_id": str(tenant),
+                        "exp": int(time.mktime((2099, 1, 1, 0, 0, 0, 0, 0, 0)))},
+                       _TEST_SECRET, algorithm="HS256")
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _seed():
+    pa = uuid.uuid4()
+    with _Session() as db:
+        db.add(Project(id=pa, tenant_id=_TENANT_A, name="shop",
+                       environment="production", status="monitoring"))
+        db.flush()
+        db.add(Service(id=uuid.uuid4(), tenant_id=_TENANT_A, project_id=pa,
+                       name="api", environment="production"))
+        db.add(Deployment(id=uuid.uuid4(), tenant_id=_TENANT_A, project_id=pa,
+                          version="v12", status="success", changed_files=["a.py"]))
+        db.add(SecurityFinding(id=uuid.uuid4(), tenant_id=_TENANT_A, project_id=pa,
+                               severity="high", package="urllib3", cve="CVE-2024-1"))
+        db.commit()
+    return pa
+
+
+def _eng():
+    return _headers(_TENANT_A, ("engineer",))
+
+
+def test_services_deployments_findings_scoped_and_honest():
+    pa = _seed()
+    for ep, key in ((f"/api/v1/projects/{pa}/services", None),
+                    (f"/api/v1/projects/{pa}/deployments", None),
+                    (f"/api/v1/projects/{pa}/security-findings", None),
+                    (f"/api/v1/projects/{pa}/resources", "compute"),
+                    (f"/api/v1/projects/{pa}/alerts", None),
+                    (f"/api/v1/projects/{pa}/health-history", None)):
+        r = client.get(ep, headers=_headers(_TENANT_A))
+        assert r.status_code == 200, (ep, r.text)
+    assert client.get(f"/api/v1/projects/{pa}/services",
+                      headers=_headers(_TENANT_A)).json()["data"][0]["name"] == "api"
+    deps = client.get(f"/api/v1/projects/{pa}/deployments",
+                      headers=_headers(_TENANT_A)).json()["data"]
+    assert deps[0]["version"] == "v12"
+    res = client.get(f"/api/v1/projects/{pa}/resources",
+                     headers=_headers(_TENANT_A)).json()["data"]
+    assert res == {"compute": [], "kubernetes": []}  # honest empty
+    assert client.get(f"/api/v1/projects/{pa}/alerts",
+                      headers=_headers(_TENANT_A)).json()["data"] == []
+    # Cross-tenant -> 404 (project invisible), never foreign rows.
+    r = client.get(f"/api/v1/projects/{pa}/services", headers=_headers(_TENANT_B))
+    assert r.status_code == 404
+
+
+def test_alert_rule_crud_lite():
+    pa = _seed()
+    r = client.post(f"/api/v1/projects/{pa}/alert-rules", headers=_eng(),
+                    json={"metric": "http_errors", "comparator": ">",
+                          "threshold": 5.0, "duration_s": 30, "severity": "SEV2"})
+    assert r.status_code == 201, r.text
+    rules = client.get(f"/api/v1/projects/{pa}/alert-rules",
+                       headers=_headers(_TENANT_A)).json()["data"]
+    assert len(rules) == 1 and rules[0]["metric"] == "http_errors"
+    r = client.post(f"/api/v1/projects/{pa}/alert-rules", headers=_eng(),
+                    json={"metric": "x", "comparator": "~", "threshold": 1})
+    assert r.status_code == 422
+
+
+def test_notification_rules_and_teams():
+    pa = _seed()
+    r = client.post(f"/api/v1/projects/{pa}/notification-rules", headers=_eng(),
+                    json={"condition": "SEV1", "channel": "slack", "target": "#ops"})
+    assert r.status_code == 201, r.text
+    rules = client.get(f"/api/v1/projects/{pa}/notification-rules",
+                       headers=_headers(_TENANT_A)).json()["data"]
+    assert rules[0]["channel"] == "slack"
+    r = client.post("/api/v1/teams", headers=_eng(), json={"name": "backend"})
+    assert r.status_code == 201, r.text
+    tid = r.json()["data"]["id"]
+    assert client.get("/api/v1/teams", headers=_headers(_TENANT_A)).json()["data"][0]["name"] == "backend"
+    uid = str(uuid.uuid4())
+    r = client.post(f"/api/v1/teams/{tid}/members", headers=_eng(),
+                    json={"user_id": uid, "role": "developer"})
+    assert r.status_code == 201, r.text
+    members = client.get(f"/api/v1/teams/{tid}/members",
+                         headers=_headers(_TENANT_A)).json()["data"]
+    assert members[0]["user_id"] == uid
+    r = client.post(f"/api/v1/teams/{tid}/members", headers=_eng(),
+                    json={"user_id": uid, "role": "root"})
+    assert r.status_code == 422
+
+
+def test_logs_proxy_unavailable_is_honest(monkeypatch):
+    import httpx
+    pa = _seed()
+
+    class _Down:
+        def __init__(self, *a, **k): pass
+        async def __aenter__(self): raise httpx.ConnectError("down")
+        async def __aexit__(self, *a): return False
+
+    monkeypatch.setattr("httpx.AsyncClient", _Down)
+    r = client.get(f"/api/v1/projects/{pa}/logs?query={{job=\"x\"}}",
+                   headers=_headers(_TENANT_A))
+    assert r.status_code == 200, r.text
+    body = r.json()["data"]
+    assert body["entries"] == [] and "source unavailable" in body["unavailable"]

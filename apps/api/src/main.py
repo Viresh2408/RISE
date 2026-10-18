@@ -266,29 +266,75 @@ from apps.api.src.middleware.envelope import (
 )
 from apps.api.src.routers import ALL_ROUTERS
 from apps.api.src.services.github_monitor import run_github_monitor
-
+from apps.api.src.services.detection.monitor_loop import run_detection_loop
+from apps.api.src.services.repo_monitor import run_repo_monitor_loop
 import logging
 _lifespan_logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
-    """FastAPI lifespan — start GitHub monitor on boot, cancel on shutdown."""
+    """FastAPI lifespan — start monitors on boot, cancel on shutdown."""
     if os.getenv("ENVIRONMENT", "local").strip().lower() in {"test", "ci"}:
         yield
         return
     interval = int(os.getenv("GITHUB_MONITOR_INTERVAL_SECONDS", "60"))
     monitor_task = asyncio.create_task(run_github_monitor(interval_seconds=interval))
     _lifespan_logger.info("[Lifespan] GitHub monitor started (interval=%ds)", interval)
+    detect_interval = int(os.getenv("DETECTION_LOOP_INTERVAL_SECONDS", "60"))
+    detection_task = asyncio.create_task(run_detection_loop(interval_seconds=detect_interval))
+    _lifespan_logger.info("[Lifespan] Detection loop started (interval=%ds)", detect_interval)
+    consumer_task = asyncio.create_task(_run_event_consumer())
+    _lifespan_logger.info("[Lifespan] Event consumer started (stream:events -> graph)")
+    repo_interval = int(os.getenv("REPO_MONITOR_INTERVAL_SECONDS", "300"))
+    repo_task = asyncio.create_task(run_repo_monitor_loop(interval_seconds=repo_interval))
+    _lifespan_logger.info("[Lifespan] Repo monitor started (interval=%ds)", repo_interval)
     try:
         yield
     finally:
-        monitor_task.cancel()
+        for task, name in ((monitor_task, "GitHub monitor"), (detection_task, "Detection loop"),
+                           (consumer_task, "Event consumer"), (repo_task, "Repo monitor")):
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            _lifespan_logger.info("[Lifespan] %s stopped.", name)
+
+
+async def _run_event_consumer() -> None:
+    """Lifespan worker: durable stream:events -> agent-graph consumer (WS-7).
+
+    XACK-after-processing, reclaim, idempotency, DLQ and PostgresSaver all live
+    in apps.agents.src.workers.event_consumer. Redis/checkpointer outages are
+    logged with backoff — they must not crash the API process.
+    """
+    backoff_s = 5.0
+    checkpointer = None
+    redis_client = None
+    while True:
         try:
-            await monitor_task
+            if redis_client is None:
+                import redis as _redis
+                redis_client = _redis.Redis.from_url(
+                    os.getenv("REDIS_URL", "redis://localhost:6379/0"),
+                    decode_responses=False)
+                redis_client.ping()
+            if checkpointer is None:
+                from apps.agents.src.workers.event_consumer import get_checkpointer
+                checkpointer = await asyncio.to_thread(get_checkpointer)
+            from apps.agents.src.workers.event_consumer import consume_once
+            await asyncio.to_thread(consume_once, redis_client, checkpointer=checkpointer)
+            backoff_s = 5.0
+            await asyncio.sleep(float(os.getenv("EVENT_CONSUMER_POLL_SECONDS", "2")))
         except asyncio.CancelledError:
-            pass
-        _lifespan_logger.info("[Lifespan] GitHub monitor stopped.")
+            break
+        except Exception as exc:
+            _lifespan_logger.warning("[Lifespan] Event consumer error (retry in %.0fs): %s", backoff_s, exc)
+            redis_client = None
+            checkpointer = None
+            await asyncio.sleep(backoff_s)
+            backoff_s = min(backoff_s * 2, 120.0)
 
 
 app = FastAPI(

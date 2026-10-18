@@ -1,6 +1,98 @@
 export type SeverityLevel = 'SEV1' | 'SEV2' | 'SEV3' | 'SEV4';
 export type IncidentStatus = 'open' | 'investigating' | 'awaiting_approval' | 'resolved' | 'closed';
 export type RiskTier = 'low' | 'medium' | 'high' | 'critical';
+export type ProjectStatus = 'onboarding' | 'monitoring' | 'paused' | 'archived';
+
+export interface ProjectSummaryDTO {
+  id: string;
+  name: string;
+  environment: string;
+  status: ProjectStatus;
+  created_at: string;
+  repo_url?: string | null;
+  default_branch?: string | null;
+  monitoring_enabled?: boolean;
+  last_scan_status?: string | null;
+  last_commit_sha?: string | null;
+  open_incidents?: number;
+  last_scan?: RepoScanDTO | null;
+}
+
+export interface ProjectDTO extends ProjectSummaryDTO {
+  description?: string | null;
+  tags: string[];
+  deploy_config: Record<string, any>;
+  runtime_config: Record<string, any>;
+  health_config: Record<string, any>;
+  created_by?: string | null;
+  last_scan_at?: string | null;
+  last_error?: string | null;
+  consecutive_failures?: number;
+  next_scan_at?: string | null;
+}
+
+export type RepoScanStatus = 'queued' | 'in_progress' | 'completed' | 'failed';
+export type RepoScanTrigger = 'initial' | 'manual' | 'poll' | 'webhook';
+
+export interface RepoScanDTO {
+  id: string;
+  project_id: string;
+  trigger: RepoScanTrigger | string;
+  status: RepoScanStatus | string;
+  branch?: string | null;
+  commit_sha?: string | null;
+  findings_count: number;
+  new_findings_count: number;
+  error?: string | null;
+  stats?: Record<string, any>;
+  started_at?: string | null;
+  finished_at?: string | null;
+  created_at: string;
+}
+
+export interface RepoFindingDTO {
+  id: string;
+  project_id: string;
+  fingerprint: string;
+  rule_id: string;
+  category: string;
+  severity: SeverityLevel | string;
+  title: string;
+  description?: string | null;
+  file_path?: string | null;
+  line_start?: number | null;
+  line_end?: number | null;
+  evidence?: Record<string, any>;
+  commit_sha?: string | null;
+  status: string;
+  confidence?: number | null;
+  remediation?: string | null;
+  incident_id?: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+}
+
+export interface MonitoringStatusDTO {
+  project_id: string;
+  state: string;
+  monitoring_enabled: boolean;
+  repo_url?: string | null;
+  default_branch?: string | null;
+  last_commit_sha?: string | null;
+  last_scan?: RepoScanDTO | null;
+  last_error?: string | null;
+  consecutive_failures: number;
+  open_incidents: number;
+  severity_breakdown: Record<string, number>;
+}
+
+export interface SecretRefDTO {
+  id: string;
+  project_id: string;
+  key: string;
+  provider: string;
+  reference: string;
+}
 
 export interface MetaInfo {
   request_id: string;

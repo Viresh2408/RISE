@@ -49,10 +49,11 @@ from apps.api.src.main import app
 
 _TEST_SECRET = "test-supabase-secret-rise-unit-tests"
 _TENANT_ID = uuid.UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
-# Real DB-backed incidents (not in DEMO_INCIDENT_MAP) with no affected service
-# resolve to this default target file inside approve_action.
+# Real DB-backed incidents resolve their target file from root-cause evidence
+# (WS-4a); with no evidence the approval requires a manual plan and no PR.
 _DEFAULT_TARGET_FILE = "packages/rise-core/db/session.py"
 _REAL_PR_URL = "https://github.com/Viresh2408/RISE/pull/91"
+_GROUNDED_DIFF = "@@ -1 +1 @@\n-old\n+new\n"
 
 _engine = create_engine(
     "sqlite:///:memory:",
@@ -126,7 +127,18 @@ def _seed_incident_and_action(title="Real DB-backed remediation incident"):
             tenant_id=_TENANT_ID,
             incident_id=incident.id,
             action_type="code_fix_pr",
-            action_plan={"action_type": "code_fix_pr", "plan_rationale": "seed"},
+            action_plan={
+                "action_type": "code_fix_pr",
+                "action_steps": [{
+                    "tool": "code_fix_pr",
+                    "params": {
+                        "file": _DEFAULT_TARGET_FILE,
+                        "diff": _GROUNDED_DIFF,
+                    },
+                }],
+                "rollback_plan": [{"tool": "revert_pr", "params": {}}],
+                "plan_rationale": "seed",
+            },
             risk_tier="high",
             status="pending_approval",
         )
@@ -143,7 +155,11 @@ def _canonical_code_fix_hash(incident_id: str, inc_title: str, target_file=_DEFA
     plan = {
         "action_type": "code_fix_pr",
         "action_steps": [
-            {"tool": "code_fix_pr", "params": {"incident_id": incident_id, "target_file": target_file}}
+            {"tool": "code_fix_pr", "params": {
+                "incident_id": incident_id,
+                "target_file": target_file,
+                "diff": _GROUNDED_DIFF,
+            }}
         ],
         "rollback_plan": [
             {"tool": "revert_pr", "params": {"incident_id": incident_id, "target_file": target_file}}
@@ -153,7 +169,7 @@ def _canonical_code_fix_hash(incident_id: str, inc_title: str, target_file=_DEFA
     return compute_action_plan_hash(plan)
 
 
-async def _fake_commit_success(incident_id, incident_title, target_file=_DEFAULT_TARGET_FILE, branch=None):
+async def _fake_commit_success(incident_id, incident_title, target_file=_DEFAULT_TARGET_FILE, branch=None, validated_diff=None, **kwargs):
     return {
         "success": True,
         "commit_sha": "sha91feed",

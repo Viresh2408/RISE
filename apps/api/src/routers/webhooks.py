@@ -40,7 +40,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
@@ -51,7 +50,10 @@ from sqlalchemy.orm import Session
 from apps.api.src.deps.db import get_db
 from apps.api.src.deps.redis import get_redis_client
 from apps.api.src.middleware.envelope import build_response
-from apps.api.src.services.ingestion.agent import IngestionAgentError, run_ingestion_agent
+from apps.api.src.services.ingestion.agent import (
+    IngestionAgentError,
+    run_ingestion_agent,
+)
 from apps.api.src.services.ingestion.dedup import check_dedup, register_dedup
 from apps.api.src.services.ingestion.dlq import publish_event, send_to_dlq
 from apps.api.src.services.ingestion.signature_verifier import (
@@ -63,7 +65,9 @@ from apps.api.src.services.ingestion.signature_verifier import (
 )
 from apps.api.src.services.ingestion.tenant_resolver import (
     extract_source_identifier,
+    resolve_project_for_webhook,
     resolve_tenant_from_integration,
+    tenant_has_projects,
 )
 from db.models import Incident, IncidentEvent, create_audit_event
 from db.runtime import allows_local_fallbacks
@@ -110,7 +114,12 @@ async def _ingest(
             error_detail=str(exc),
         )
         return build_response(
-            data={"received": True, "incident_id": None, "deduplicated": False, "queued_dlq": True}
+            data={
+                "received": True,
+                "incident_id": None,
+                "deduplicated": False,
+                "queued_dlq": True,
+            }
         )
 
     # ── 4. Resolve tenant from IntegrationConfig ───────────────────────────
@@ -127,7 +136,12 @@ async def _ingest(
             error_detail="Could not extract source-specific identifier from payload.",
         )
         return build_response(
-            data={"received": True, "incident_id": None, "deduplicated": False, "queued_dlq": True}
+            data={
+                "received": True,
+                "incident_id": None,
+                "deduplicated": False,
+                "queued_dlq": True,
+            }
         )
 
     tenant_id = resolve_tenant_from_integration(db, source, identifier)
@@ -173,10 +187,42 @@ async def _ingest(
             error_detail=exc.detail,
         )
         return build_response(
-            data={"received": True, "incident_id": None, "deduplicated": False, "queued_dlq": True}
+            data={
+                "received": True,
+                "incident_id": None,
+                "deduplicated": False,
+                "queued_dlq": True,
+            }
         )
 
     resource_id: str = incident_event_schema.resource_id
+
+    # ── 5b. Resolve project before creating the incident ───────────────────
+    # Project-enabled tenants never get project-less incidents: an unresolvable
+    # project is a DLQ'd ingestion failure, not a legacy row. Pre-project
+    # tenants (zero projects) keep the legacy path until onboarding.
+    project_id = resolve_project_for_webhook(db, tenant_id, source, payload)
+    if project_id is None and tenant_has_projects(db, tenant_id):
+        logger.warning(
+            "Webhook %s: project unresolvable for tenant=%s — routing to DLQ",
+            source,
+            tenant_id,
+        )
+        send_to_dlq(
+            redis_client,
+            source=source,
+            raw_body=raw_body,
+            reason="project_unresolved",
+            error_detail="Tenant has projects but none matched this payload.",
+        )
+        return build_response(
+            data={
+                "received": True,
+                "incident_id": None,
+                "deduplicated": False,
+                "queued_dlq": True,
+            }
+        )
 
     # ── 6. Dedup check ─────────────────────────────────────────────────────
     existing_id = check_dedup(redis_client, resource_id)
@@ -205,6 +251,7 @@ async def _ingest(
     incident = Incident(
         id=new_incident_id,
         tenant_id=tenant_id,
+        project_id=project_id,
         title=incident_event_schema.summary[:255],
         description=incident_event_schema.summary,
         status="open",
@@ -233,6 +280,7 @@ async def _ingest(
             "source": source,
             "resource_id": resource_id,
             "severity": severity,
+            "project_id": str(project_id) if project_id else None,
         },
         incident_id=new_incident_id,
     )
@@ -245,23 +293,15 @@ async def _ingest(
     # ── Publish to event bus ───────────────────────────────────────────────
     publish_event(
         redis_client,
+        event_id=str(event_row.id),
         incident_id=str(new_incident_id),
         tenant_id=str(tenant_id),
+        project_id=str(incident.project_id) if incident.project_id else None,
         source=source,
         event_type=incident_event_schema.event_type,
         resource_id=resource_id,
         severity_hint=incident_event_schema.severity_hint,
     )
-
-    # ── Background agent graph pipeline execution (opt-in for standalone demo) ──
-    if os.getenv("AUTO_RUN_AGENT_GRAPH", "0") == "1" and os.getenv("ENVIRONMENT") not in ("test", "ci"):
-        try:
-            from apps.agents.src.orchestrator.graph import run_incident
-            import asyncio
-            asyncio.create_task(asyncio.to_thread(run_incident, str(tenant_id), str(new_incident_id), payload))
-            logger.info("Launched background agent graph execution for incident_id=%s", new_incident_id)
-        except Exception as exc:
-            logger.warning("Failed launching background run_incident task: %s", exc)
 
     logger.info(
         "Webhook %s: incident created incident_id=%s resource_id=%r",
@@ -355,7 +395,35 @@ async def github_webhook(
 
     Authentication: HMAC-SHA256 of raw body with ``GITHUB_WEBHOOK_SECRET``,
     compared against the ``X-Hub-Signature-256`` header.
+
+    Push events for registered repository-monitor projects are ALSO fanned
+    out to the repo-scan pipeline (idempotent); all events still flow through
+    the standard ingestion path below.
     """
+    # Fast path: push → repo monitoring (best-effort, never blocks ingestion).
+    try:
+        raw = await request.body()
+        import json as _json
+
+        payload = _json.loads(raw)
+        if (
+            isinstance(payload, dict)
+            and payload.get("repository")
+            and payload.get("after")
+        ):
+            from apps.api.src.services.repo_monitor import handle_push_event
+
+            delivery = request.headers.get("X-GitHub-Delivery", "")
+            try:
+                result = handle_push_event(db, payload, delivery_id=delivery or None)
+                logger.info(
+                    "Webhook github: repo-monitor fan-out queued=%s",
+                    result.get("queued"),
+                )
+            except Exception as exc:
+                logger.warning("Webhook github: repo-monitor fan-out failed: %s", exc)
+    except Exception:
+        pass
     return await _ingest(
         request=request,
         source="github",
@@ -389,6 +457,7 @@ async def slack_webhook(
         parsed_body = json.loads(raw_body)
     except Exception:
         import urllib.parse
+
         form_bytes = raw_body.decode("utf-8", errors="replace")
         qs = urllib.parse.parse_qs(form_bytes)
         form_data = {k: v[0] if len(v) == 1 else v for k, v in qs.items()}
@@ -403,7 +472,11 @@ async def slack_webhook(
     command = (form_data or {}).get("command") or (parsed_body or {}).get("command", "")
     text = (form_data or {}).get("text") or (parsed_body or {}).get("text", "")
 
-    if command == "/rise" or (command and "/rise" in str(command)) or (text and text.strip().startswith("status")):
+    if (
+        command == "/rise"
+        or (command and "/rise" in str(command))
+        or (text and text.strip().startswith("status"))
+    ):
         parts = text.strip().split() if text else []
         sub_cmd = parts[0] if parts else ""
 
@@ -415,9 +488,12 @@ async def slack_webhook(
                 # Search by UUID or title substring
                 try:
                     target_uuid = uuid.UUID(target_id)
-                    incident = db.query(Incident).filter(Incident.id == target_uuid).first()
+                    incident = (
+                        db.query(Incident).filter(Incident.id == target_uuid).first()
+                    )
                 except Exception:
                     from sqlalchemy import String
+
                     incident = (
                         db.query(Incident)
                         .filter(
@@ -443,10 +519,22 @@ async def slack_webhook(
                             {
                                 "type": "section",
                                 "fields": [
-                                    {"type": "mrkdwn", "text": f"*Incident ID:*\n{incident.id}"},
-                                    {"type": "mrkdwn", "text": f"*Status:*\n{incident.status.upper()}"},
-                                    {"type": "mrkdwn", "text": f"*Severity:*\n{incident.severity}"},
-                                    {"type": "mrkdwn", "text": f"*Title:*\n{incident.title}"},
+                                    {
+                                        "type": "mrkdwn",
+                                        "text": f"*Incident ID:*\n{incident.id}",
+                                    },
+                                    {
+                                        "type": "mrkdwn",
+                                        "text": f"*Status:*\n{incident.status.upper()}",
+                                    },
+                                    {
+                                        "type": "mrkdwn",
+                                        "text": f"*Severity:*\n{incident.severity}",
+                                    },
+                                    {
+                                        "type": "mrkdwn",
+                                        "text": f"*Title:*\n{incident.title}",
+                                    },
                                 ],
                             },
                             {
@@ -503,11 +591,14 @@ async def slack_webhook(
             act_type in {"approve", "reject", "modify"}
             or action_id in {"approve_action", "reject_action", "modify_action"}
         ):
-            raise HTTPException(409, detail={
-                "code": "CHATOPS_APPROVAL_UNAVAILABLE",
-                "message": "Slack actor/action/plan binding is not configured; use the persisted approval API",
-                "details": {},
-            })
+            raise HTTPException(
+                409,
+                detail={
+                    "code": "CHATOPS_APPROVAL_UNAVAILABLE",
+                    "message": "Slack actor/action/plan binding is not configured; use the persisted approval API",
+                    "details": {},
+                },
+            )
 
         if not target_incident_id:
             target_incident_id = "inc-slack-001"

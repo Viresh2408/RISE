@@ -1,0 +1,15 @@
+# Alert rules compiled from RISE AlertRule rows (WS-2/WS-3 demo seed).
+# `for: 30s` matters: verification (WS-4b/c) must wait out scrape_interval +
+# this for-duration before re-querying, or it reads pre-fix samples.
+groups:
+  - name: rise-demo
+    interval: 15s
+    rules:
+      - alert: HighErrorRate
+        expr: rate(http_requests_total{job="rise-sample-app", status=~"5.."}[5m]) > 0.05
+        for: 30s
+        labels:
+          severity: SEV2
+          project: demo-shop
+        annotations:
+          summary: "Sample app 5xx rate above threshold"

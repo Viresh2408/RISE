@@ -247,6 +247,7 @@ async def list_incidents(
     status_param: Optional[str] = Query(None, alias="status"),
     severity: Optional[str] = Query(None),
     service: Optional[str] = Query(None),
+    project_id: Optional[str] = Query(None),
     from_date: Optional[str] = Query(None, alias="from"),
     to_date: Optional[str] = Query(None, alias="to"),
     cursor: Optional[str] = Query(None),
@@ -260,6 +261,23 @@ async def list_incidents(
         .where(Incident.tenant_id == tenant_id)
         .order_by(Incident.created_at.desc())
     )
+
+    # Project scope (WS-5 live wiring): filter to one tenant-owned project.
+    # Unknown/foreign project -> honest empty list, never another tenant's rows.
+    if project_id:
+        from db.models import Project as _Project
+        try:
+            pid = uuid.UUID(str(project_id))
+        except (ValueError, TypeError):
+            pid = None
+        prow = None
+        if pid is not None:
+            prow = db.execute(select(_Project).where(
+                _Project.id == pid, _Project.tenant_id == tenant_id)).scalar_one_or_none()
+        if prow is None:
+            meta = build_meta(next_cursor=None)
+            return build_response(data=[], meta=meta)
+        stmt = stmt.where(Incident.project_id == pid)
 
     if status_param:
         stmt = stmt.where(Incident.status == status_param)
@@ -498,29 +516,13 @@ async def get_incident(
                 "similar_incidents": [],
             }
         else:
-            # Compute confidence from real error signals in the incident description
-            computed_confidence = _compute_confidence(
-                incident.title, incident.description or "", incident.severity
-            )
-
+            # Honest empty: no RCA has run yet. Never fabricate log/metric evidence.
             root_cause_data = {
-                "cause": f"Root Cause: {incident.title}",
-                "confidence": computed_confidence,
-                "explanation": f"Fault Diagnosis: {incident.description or incident.title}. Context builder analyzed logs, metric spikes, and git diffs.",
-                "evidence": [
-                    {
-                        "id": f"ev-{str(incident.id)[:6]}-01",
-                        "source": "Alert Ingestion Engine",
-                        "type": "log_trace",
-                        "description": f"Log anomaly detected on service {service_name or 'demo-app'}: {incident.description or incident.title}",
-                    },
-                    {
-                        "id": f"ev-{str(incident.id)[:6]}-02",
-                        "source": "Prometheus Metric Bus",
-                        "type": "metric_spike",
-                        "description": f"Error rate spiked above baseline threshold. Severity: {incident.severity}.",
-                    },
-                ],
+                "cause": None,
+                "confidence": None,
+                "explanation": ("No automated root-cause analysis has run for this incident yet. "
+                                "Request investigation to generate one."),
+                "evidence": [],
                 "similar_incidents": [],
             }
 
@@ -546,7 +548,7 @@ async def get_incident(
                 blast_radius_services=blast_radius,
                 severity=ia_row.severity,
                 estimated_users_affected=ia_row.estimated_users_affected,
-                confidence=float((root_cause_data or {}).get("confidence", 0.5)),
+                confidence=float((root_cause_data or {}).get("confidence") or 0.5),
                 correlated_events_count=len((root_cause_data or {}).get("evidence", [])),
                 topology_missing=False,
             ),
@@ -556,10 +558,10 @@ async def get_incident(
         fallback_blast = [service_name] if service_name else ["demo-app"]
         fallback_users = 1500 if incident.severity == "SEV1" else 300
         fallback_score = compute_risk_score(
-            blast_radius_services=fallback_blast,
-            severity=incident.severity,
-            estimated_users_affected=fallback_users,
-            confidence=float((root_cause_data or {}).get("confidence", 0.5)),
+                blast_radius_services=fallback_blast,
+                severity=incident.severity,
+                estimated_users_affected=fallback_users,
+                confidence=float((root_cause_data or {}).get("confidence") or 0.5),
             correlated_events_count=0,
             topology_missing=False,
         )
@@ -892,6 +894,31 @@ async def patch_incident(
         )
 
     before_state = _incident_to_dict(incident)
+
+    # T1 guard: a manual status change must not bypass the verification
+    # lifecycle. While a post-settle verification is pending the incident can
+    # NOT be manually resolved (the lifecycle resolves it on a passing fresh
+    # read, or routes it to manual review on exhaustion/failure — at which
+    # point no pending row exists and this guard no longer applies). Audit
+    # requirements are satisfied by the incident.updated event below.
+    if req.status == "resolved":
+        from apps.api.src.services.verification_lifecycle import pending_state_for_incident
+        pending = pending_state_for_incident(db, incident)
+        if pending is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "VERIFICATION_REQUIRED",
+                    "message": "Manual resolution is blocked while post-settle "
+                               "verification is pending for this incident; use "
+                               "POST /verification/reverify or wait for the drain",
+                    "details": {
+                        "settle_deadline": (pending.settle_deadline.isoformat()
+                                            if pending.settle_deadline else None),
+                        "attempts": pending.attempts,
+                    },
+                },
+            )
 
     # Apply permitted mutations
     if req.status:

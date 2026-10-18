@@ -16,6 +16,34 @@ import type { SeverityLevel, IncidentStatus, RiskTier } from '../../lib/types';
 
 export type Tone = 'violet' | 'amber' | 'green' | 'red' | 'slate' | 'neutral';
 
+/** Spec Azure palette, verbatim (WS-5). Single source of truth for new screens. */
+export const AZURE_PALETTE = {
+  primary: '#155EEF',
+  hover: '#1047C7',
+  light: '#E8F0FE',
+  teal: '#0F766E',
+  pageBg: '#F8FAFC',
+  card: '#FFFFFF',
+  border: '#CBD5E1',
+  text: '#0F172A',
+  textSecondary: '#475569',
+  success: '#15803D',
+  warning: '#B45309',
+  critical: '#B42318',
+  info: '#0369A1',
+  aiViolet: '#7C3AED',
+} as const;
+
+/** Project lifecycle status → display tone (honest: no fabricated progress). */
+export type ProjectStatus = 'onboarding' | 'monitoring' | 'paused' | 'archived';
+
+export const PROJECT_STATUS_META: Record<ProjectStatus, StatusMeta> = {
+  onboarding: { label: 'Onboarding', tone: 'amber' },
+  monitoring: { label: 'Monitoring', tone: 'green' },
+  paused: { label: 'Paused', tone: 'neutral' },
+  archived: { label: 'Archived', tone: 'slate' },
+};
+
 /** Soft-filled, outlined chip classes per tone. */
 export const TONE_BADGE_CLASSES: Record<Tone, string> = {
   violet: 'border-violet-accent/30 bg-violet-accent/15 text-violet-accent',

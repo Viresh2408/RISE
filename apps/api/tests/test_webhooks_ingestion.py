@@ -58,7 +58,7 @@ os.environ.setdefault("ALERTMANAGER_WEBHOOK_SECRET", "test-alertmanager-secret")
 os.environ.setdefault("SLACK_SIGNING_SECRET", "test-slack-signing-secret")
 
 from db.base import Base
-from db.models import Incident, IntegrationConfig
+from db.models import Incident, IncidentEvent as IncidentEventRow, IntegrationConfig
 from apps.api.src.deps.db import get_db
 from apps.api.src.deps.redis import get_redis_client
 from apps.api.src.services.ingestion.signature_verifier import (
@@ -418,6 +418,18 @@ class TestDedupWindowSingleIncident:
             assert d1["deduplicated"] is False
             assert d1["incident_id"] is not None
             captured_incident_id.append(d1["incident_id"])
+
+            # The application event ID is the persisted IncidentEvent UUID,
+            # not the Redis transport ID.  Project-unscoped legacy incidents
+            # still carry the project field on the stream envelope.
+            event_fields = redis_mock.xadd.call_args_list[0][0][1]
+            event_id = uuid.UUID(event_fields["event_id"])
+            assert event_fields["incident_id"] == d1["incident_id"]
+            assert event_fields["project_id"] == ""
+            with TestingSessionLocal() as db:
+                event_row = db.get(IncidentEventRow, event_id)
+                assert event_row is not None
+                assert event_row.incident_id == uuid.UUID(d1["incident_id"])
 
             # ── Simulate Redis dedup key now set ───────────────────────────
             redis_mock.get.return_value = d1["incident_id"].encode()

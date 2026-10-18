@@ -35,9 +35,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
-      className={`dark scroll-smooth ${fraunces.variable} ${hankenGrotesk.variable} ${jetbrainsMono.variable}`}
+      className={`scroll-smooth ${fraunces.variable} ${hankenGrotesk.variable} ${jetbrainsMono.variable}`}
     >
-      <body className="min-h-screen antialiased bg-near-black text-cream font-body">
+      <body className="min-h-screen antialiased bg-[#F8FAFC] text-[#0F172A] font-body">
         <AuthProvider>
           <AuthGuard>{children}</AuthGuard>
         </AuthProvider>

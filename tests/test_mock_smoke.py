@@ -208,7 +208,7 @@ class TestApiApproval:
         # result so the suite never writes to the live repo (a real GITHUB_TOKEN may be
         # present in .env, and actions.py imports github_service lazily, which re-runs
         # load_dotenv()). See ADR-004.
-        async def _commit_failclosed(incident_id, incident_title, target_file="packages/rise-core/db/session.py", branch=None):
+        async def _commit_failclosed(incident_id, incident_title, target_file="packages/rise-core/db/session.py", branch=None, validated_diff=None, **kwargs):
             return {
                 "success": False,
                 "error_code": "GITHUB_CREDENTIALS_UNAVAILABLE",

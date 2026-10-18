@@ -38,8 +38,11 @@ Failover semantics
 from __future__ import annotations
 
 import json
+import logging
 import time
 from typing import TYPE_CHECKING, Any, TypeVar, cast
+
+logger = logging.getLogger(__name__)
 
 from pydantic import BaseModel, ValidationError
 
@@ -152,7 +155,8 @@ class LLMGateway:
             t0 = time.monotonic()
             try:
                 raw = await adapter.complete(prompt)
-            except ProviderError:
+            except ProviderError as exc:
+                logger.warning("[%s] Provider error: %s", pcfg.name, exc)
                 latency_ms = int((time.monotonic() - t0) * 1000)
                 _record(
                     provider=pcfg.name,
@@ -202,10 +206,11 @@ class LLMGateway:
                 # a repair ProviderError triggers failover to the next provider.
                 try:
                     repair_raw = await adapter.complete(repair_prompt)
-                except ProviderError:
+                except ProviderError as exc:
                     # Re-raise: repair call had a network/timeout failure.
                     # This propagates out of the for-loop body so the caller
                     # sees ProviderError, not StructuredOutputError.
+                    logger.warning("[%s] Repair call provider error: %s", pcfg.name, exc)
                     raise
 
                 repair_latency_ms = int((time.monotonic() - t1) * 1000)

@@ -187,41 +187,44 @@ def _make_patterns() -> List[FilePattern]:
 
     # ── Secondary-repo patterns ───────────────────────────────────────────────
     # Activated when GITHUB_MONITOR_REPO_2 is set in .env.
-    # Add as many FilePattern entries as you need for the external repo.
-    # The `repo` and `ref` fields tell the monitor which GitHub repo to fetch from.
+    # NOTE: No example patterns are auto-added here on purpose. A previous
+    # version auto-added a placeholder `src/routes/debug.py` pattern for any
+    # repo2, which 404-spammed the logs on every cycle when that file didn't
+    # exist (e.g. Viresh2408/AIRWATCH). Add real FilePattern entries below
+    # for repo2 with verified file_path values — see the commented example.
     if repo2:
         logger.info(
-            "[GitHubMonitor] Secondary repo configured: %s @ %s — loading patterns.",
+            "[GitHubMonitor] Secondary repo configured: %s @ %s — "
+            "no secondary patterns defined, skipping secondary fetch. "
+            "Add FilePattern(repo=repo2, ref=ref2) entries below to enable it.",
             repo2, ref2,
         )
-        patterns += [
-            # ----------------------------------------------------------------
-            # EXAMPLE: detect an unprotected debug endpoint in the external repo
-            # Replace file_path / detect / is_fixed lambdas with your own logic.
-            # ----------------------------------------------------------------
-            FilePattern(
-                pattern_id="ext_debug_route_exposed",
-                file_path="src/routes/debug.py",        # ← path inside repo2
-                title=f"Debug Route Exposed Without Auth Guard in {repo2}",
-                description=(
-                    f"A debug or admin route in {repo2} is reachable without "
-                    "authentication middleware.  This exposes internal diagnostics "
-                    "to unauthenticated callers and is a SEV2 security risk."
-                ),
-                severity="SEV2",
-                affected_service="external-api",         # ← your service name
-                # Detect: route defined but no auth decorator present
-                detect=lambda c: (
-                    "@router.get(\"/debug\")" in c or "@app.route(\"/debug\")" in c
-                ) and "require_auth" not in c and "verify_token" not in c,
-                is_fixed=lambda c: "require_auth" in c or "verify_token" in c,
-                repo=repo2,
-                ref=ref2,
-            ),
-            # ----------------------------------------------------------------
-            # Add more FilePattern entries here for repo2 …
-            # ----------------------------------------------------------------
-        ]
+        # ----------------------------------------------------------------
+        # EXAMPLE (disabled): detect an unprotected debug endpoint in repo2.
+        # Uncomment and replace file_path / detect / is_fixed with real logic
+        # after verifying the file exists in repo2@ref2.
+        # ----------------------------------------------------------------
+        # patterns += [
+        #     FilePattern(
+        #         pattern_id="ext_debug_route_exposed",
+        #         file_path="src/routes/debug.py",        # ← path inside repo2
+        #         title=f"Debug Route Exposed Without Auth Guard in {repo2}",
+        #         description=(
+        #             f"A debug or admin route in {repo2} is reachable without "
+        #             "authentication middleware.  This exposes internal diagnostics "
+        #             "to unauthenticated callers and is a SEV2 security risk."
+        #         ),
+        #         severity="SEV2",
+        #         affected_service="external-api",         # ← your service name
+        #         # Detect: route defined but no auth decorator present
+        #         detect=lambda c: (
+        #             "@router.get(\"/debug\")" in c or "@app.route(\"/debug\")" in c
+        #         ) and "require_auth" not in c and "verify_token" not in c,
+        #         is_fixed=lambda c: "require_auth" in c or "verify_token" in c,
+        #         repo=repo2,
+        #         ref=ref2,
+        #     ),
+        # ]
     else:
         logger.debug(
             "[GitHubMonitor] GITHUB_MONITOR_REPO_2 not set — secondary repo monitoring disabled."

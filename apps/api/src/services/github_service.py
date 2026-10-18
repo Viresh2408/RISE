@@ -98,11 +98,20 @@ def apply_patch_to_text(original_text: str, file_path: str, incident_title: str)
 async def commit_remediation_to_github(
     incident_id: str,
     incident_title: str,
-    target_file: str = "packages/rise-core/db/session.py",
+    target_file: str,
     branch: Optional[str] = None,
+    validated_diff: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Creates a remediation branch, commits the code fix, and automatically opens a Pull Request on GitHub."""
-    token = get_github_token()
+    """Creates a remediation branch, commits the code fix, and automatically opens a Pull Request on GitHub.
+
+    Grounded-remediation contract (WS-4a):
+      - When ``validated_diff`` (a unified diff produced by the action-planner path
+        and checked by ``patch_validator``) is supplied, it is applied to the real,
+        just-fetched file bytes via ``patch_validator.apply_unified_diff``. The
+        committed bytes MUST equal that validated result — never a templated patch.
+      - A missing ``validated_diff`` is a manual-plan outcome. The canonical
+        remediation writer never falls back to a templated patch.
+    """
     owner = os.getenv("GITHUB_OWNER", GITHUB_OWNER)
     repo = os.getenv("GITHUB_REPO", GITHUB_REPO)
 
@@ -113,6 +122,23 @@ async def commit_remediation_to_github(
     short_id = clean_inc_id[:16]
     branch_name = branch or f"fix/remediation-{short_id}"
     clean_file_path = target_file.lstrip("/").replace("\\", "/")
+
+    if not isinstance(validated_diff, str) or not validated_diff.strip():
+        return {
+            "success": False,
+            "error_code": "MANUAL_PLAN_REQUIRED",
+            "error": "A validated grounded diff is required; no GitHub call was made.",
+            "commit_sha": None,
+            "commit_url": None,
+            "branch": branch_name,
+            "file": clean_file_path,
+            "file_modified": clean_file_path,
+            "pr_number": None,
+            "pr_url": None,
+            "diff_source": "missing",
+        }
+
+    token = get_github_token()
 
     commit_msg = (
         f"fix(remediation): apply automated fix for incident {short_id}\n\n"
@@ -259,9 +285,37 @@ async def commit_remediation_to_github(
             }
 
         # 4. Apply the patch to file content in memory (NEVER write to local checkout)
-        updated_content_str = apply_patch_to_text(
-            current_content_str, clean_file_path, incident_title
-        )
+        # A validated unified diff from action-planner + patch_validator is
+        # applied to the real fetched bytes. The canonical path never invokes
+        # apply_patch_to_text, which remains available for preview/read-only
+        # callers elsewhere.
+        diff_source = "grounded"
+        try:
+            from apps.agents.src.engines.patch_validator import apply_unified_diff
+        except ImportError:  # pragma: no cover - sys.path fallback
+            import sys as _sys
+            import os as _os
+            _sys.path.insert(0, _os.path.abspath("packages/rise-core"))
+            _sys.path.insert(0, _os.path.abspath("."))
+            from apps.agents.src.engines.patch_validator import apply_unified_diff
+        patched = apply_unified_diff(current_content_str, validated_diff)
+        # apply_unified_diff returns PatchError on mismatch — fail closed, no PR.
+        if not isinstance(patched, str):
+            logger.error("Grounded diff failed validation for %s: %s", clean_file_path, patched)
+            return {
+                "success": False,
+                "error_code": "DIFF_VALIDATION_FAILED",
+                "error": f"Grounded diff did not apply cleanly to {clean_file_path}: {patched}",
+                "commit_sha": None,
+                "commit_url": None,
+                "branch": branch_name,
+                "file": clean_file_path,
+                "file_modified": clean_file_path,
+                "pr_number": None,
+                "pr_url": None,
+                "diff_source": "grounded",
+            }
+        updated_content_str = patched
 
         if updated_content_str == current_content_str:
             logger.info("File content unchanged after patch application")
@@ -470,5 +524,6 @@ async def commit_remediation_to_github(
             "pr_url": pr_url,
             "pr_number": pr_number,
             "html_url": pr_url,
+            "diff_source": diff_source,
         }
 

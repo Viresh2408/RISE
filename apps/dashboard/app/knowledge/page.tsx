@@ -46,7 +46,10 @@ export default function KnowledgePage() {
   const canAdd = hasRole('engineer');
 
   const fetchKnowledge = useCallback(async () => {
-    if (!session?.token) return;
+    if (!session?.token) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
 
     try {

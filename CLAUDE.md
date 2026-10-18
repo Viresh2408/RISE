@@ -10,7 +10,7 @@ RISE (Resilient Incident & Remediation System Engine) is an autonomous multi-age
 
 Two workspaces overlaid on one tree:
 - **Python** (Poetry, `pyproject.toml`) — `apps/api` (FastAPI), `apps/agents` (LangGraph), `packages/rise-core` (shared kernel), `packages/mcp-servers` (tool servers).
-- **Frontend** (pnpm, `pnpm-workspace.yaml`) — `apps/dashboard` (Next.js 14 App Router).
+- **Frontend** (pnpm, `pnpm-workspace.yaml`) — `apps/dashboard` (Next.js 15 App Router).
 
 `packages/rise-core` is installed as an editable dependency and is on `sys.path` (also injected manually in several entrypoints via `sys.path.insert`). Imports like `from db.models import ...` and `from schemas.agent_state import ...` resolve to `packages/rise-core/`, **not** a top-level package.
 
@@ -74,7 +74,15 @@ The orchestrator is a compiled `StateGraph` in `apps/agents/src/orchestrator/gra
 - Read-only nodes (context/investigation/root-cause/impact/verification) call the **LLM gateway** (`llm_gateway.gateway.call_structured`). Only `execute` calls the **MCP gateway**. Do not add MCP tool dispatch to read-only nodes.
 - Human-in-the-loop uses LangGraph `interrupt` + `interrupt_after=["await_human"]`; the graph is durable/resumable via a checkpointer (`MemorySaver` locally, `PostgresSaver` in prod). Approval anchoring fields (`approved_plan_hash`, `require_approved_hash`) are channels so they survive the interrupt into `execute`.
 
-Node engines live in `apps/agents/src/engines/` (action_planner, risk_engine, decision_engine, confidence_engine, patch_validator, similarity_engine).
+Node engines live in `apps/agents/src/engines/` (action_planner, risk_engine, decision_engine, confidence_engine, patch_validator, similarity_engine, correlation_engine).
+
+## Project-Centric Layer (Spec Alignment, Phases 2–3)
+
+- **Project aggregate.** `Project` sits between tenant and incident; every monitoring row carries `project_id` + `tenant_id` with composite-FK cross-tenant protection and RLS. Onboarding API: `apps/api/src/routers/projects.py` (+ `repo_analyzer.py`, `secret_refs.py` — reference-only, never values). See ADR-007 (`docs/adr-007-009-spec-alignment.md`).
+- **Telemetry is read-through.** Raw metrics live in Prometheus / logs in Loki; SQL holds only `HealthSnapshot` aggregates + references. `mcp-observability` (`query_prometheus`/`query_loki`/`query_alertmanager`) hits the real backends; unreachable means honest "source unavailable", never synthetic data. Poller: `apps/api/src/services/telemetry/poller.py`.
+- **Detection.** Per-project `monitor_loop.py` evaluates `AlertRule`s against live Prometheus and opens/dedups incidents with correlated signals; it runs ALONGSIDE the GitHub code-smell monitor from the API lifespan. Inbound webhooks publish to `stream:events`, consumed durably by `apps/agents/src/workers/event_consumer.py` (group + XACK-after-processing + reclaim + idempotency + DLQ + `PostgresSaver`). Auto-trigger starts the GRAPH, never unattended execution. See ADR-009.
+- **Remediation honesty.** `approve_action` commits the grounded, validated LLM diff (never the templated patch) with the target file resolved from root-cause evidence (no default; unresolvable → `409 MANUAL_PLAN_REQUIRED`, no PR). Project-scoped verification re-measures Prometheus AFTER the settle window (scrape_interval + alert `for:` + margin); stale/unreachable telemetry forces failed + rollback. See ADR-008.
+- **Dashboard** is light-Azure (`#155EEF` primary, verbatim palette in `components/rise/tokens.ts` `AZURE_PALETTE`), project-nested routes under `app/projects/`, `useProject(id)` data layer, honest empty/error states everywhere.
 
 ## Safety Invariants — Do Not Break These
 

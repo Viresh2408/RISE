@@ -59,7 +59,10 @@ function PoliciesContent() {
   const [expandedHistory, setExpandedHistory] = useState<Record<string, boolean>>({});
 
   const fetchPolicies = useCallback(async () => {
-    if (!session?.token) return;
+    if (!session?.token) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const data = await apiClient.listPolicies(session.token);

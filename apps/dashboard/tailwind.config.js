@@ -42,6 +42,23 @@ module.exports = {
         'surface-3': 'var(--surface-3)',
         'surface-4': 'var(--surface-4)',
 
+        // Spec Azure palette, verbatim (WS-5 light rebrand).
+        azure: {
+          primary: '#155EEF',
+          hover: '#1047C7',
+          light: '#E8F0FE',
+        },
+        'page-bg': '#F8FAFC',
+        card: '#FFFFFF',
+        'rise-border': '#CBD5E1',
+        'rise-text': '#0F172A',
+        'rise-text-secondary': '#475569',
+        teal: '#0F766E',
+        success: '#15803D',
+        warning: '#B45309',
+        critical: '#B42318',
+        info: '#0369A1',
+        'ai-violet': '#7C3AED',
         // Legacy / Fallback aliases (unchanged literal hex — not migrated in Phase 0)
         surface: '#fff8f4',
         'surface-dim': '#e1d8d2',

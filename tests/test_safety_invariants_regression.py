@@ -25,7 +25,7 @@ from apps.agents.src.nodes.verification import (
     verify_github_pr_live,
 )
 
-
+_GROUNDED_DIFF = "@@ -1 +1 @@\n-old\n+new\n"
 
 @pytest.mark.anyio
 async def test_no_github_token_never_returns_success():
@@ -36,6 +36,7 @@ async def test_no_github_token_never_returns_success():
                 incident_id="inc-test-no-token",
                 incident_title="Test Incident",
                 target_file="packages/rise-core/db/session.py",
+                validated_diff=_GROUNDED_DIFF,
             )
             assert res["success"] is False
             assert res["error_code"] == "GITHUB_CREDENTIALS_UNAVAILABLE"
@@ -59,6 +60,7 @@ async def test_github_http_error_never_returns_success(status_code: int):
                 incident_id="inc-test-http-err",
                 incident_title="Test Incident",
                 target_file="packages/rise-core/db/session.py",
+                validated_diff=_GROUNDED_DIFF,
             )
             assert res["success"] is False
             assert res["pr_number"] is None
@@ -76,6 +78,7 @@ async def test_github_timeout_never_returns_success():
                 incident_id="inc-test-timeout",
                 incident_title="Test Incident",
                 target_file="packages/rise-core/db/session.py",
+                validated_diff=_GROUNDED_DIFF,
             )
             assert res["success"] is False
             assert res["error_code"] == "GITHUB_NETWORK_ERROR"
@@ -131,6 +134,7 @@ async def test_local_source_files_are_not_modified_as_fallback():
                     incident_id="inc-test-no-disk-write",
                     incident_title="Test Local Modification Guard",
                     target_file=target_file,
+                    validated_diff=_GROUNDED_DIFF,
                 )
 
         # Check local file was NOT modified
@@ -180,4 +184,3 @@ def test_write_enabled_mock_mcp_rejected_in_production():
         with pytest.raises(RuntimeError) as excinfo:
             MCPGitHubServer(allow_test_mock=True)
         assert "SECURITY VIOLATION: Mocked MCP GitHub transport cannot be enabled" in str(excinfo.value)
-

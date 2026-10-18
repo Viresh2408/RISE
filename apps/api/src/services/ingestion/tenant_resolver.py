@@ -128,7 +128,6 @@ def resolve_tenant_from_integration(
     identifier: str,
 ) -> Optional[uuid.UUID]:
     """Look up the tenant_id for a webhook source + identifier pair.
-
     Matches ``IntegrationConfig`` rows by ``type=source`` and
     ``credential_ref=identifier``.  The ``credential_ref`` column stores the
     per-tenant integration identifier (org name, AWS account ID, Slack team ID,
@@ -158,3 +157,110 @@ def resolve_tenant_from_integration(
         )
         return None
     return config.tenant_id
+
+
+def resolve_project_for_webhook(
+    db: Session,
+    tenant_id: uuid.UUID,
+    source: str,
+    payload: Dict[str, Any],
+) -> Optional[uuid.UUID]:
+    """Resolve the project for an inbound webhook payload.
+
+    Resolution order:
+    1. Explicit payload hints (``project_id`` / ``projectId`` UUID, or
+       ``labels``/``groupLabels`` project name).
+    2. GitHub: match ``Project.repo_url`` against the payload's owner/repo.
+    3. Fallback: the tenant's single project (any status) when exactly one
+       exists — the common single-project tenant. Multiple projects with no
+       explicit hint is ambiguous and returns None.
+
+    Returns None when unresolvable. Callers with at least one tenant project
+    must treat None as ``project_unresolved`` (DLQ, no incident). Tenants with
+    zero projects are pre-project legacy callers; the caller may preserve the
+    legacy project-less row so old tests/tenants keep working until onboarding.
+    """
+    from db.models import Project
+
+    for key in ("project_id", "projectId", "project"):
+        raw = payload.get(key)
+        if isinstance(raw, str) and raw.strip():
+            try:
+                pid = uuid.UUID(raw.strip())
+            except (ValueError, TypeError, AttributeError):
+                # A project NAME hint — match by tenant + name.
+                name = raw.strip()
+                row = db.execute(
+                    select(Project).where(
+                        Project.tenant_id == tenant_id,
+                        Project.name == name,
+                    ).limit(1)
+                ).scalar_one_or_none()
+                return row.id if row is not None else None
+            row = db.execute(
+                select(Project).where(
+                    Project.id == pid, Project.tenant_id == tenant_id
+                )
+            ).scalar_one_or_none()
+            if row is not None:
+                return row.id
+            return None
+
+    # Labels hint (Alertmanager/Prometheus style).
+    for container_key in ("labels", "groupLabels"):
+        container = payload.get(container_key) or {}
+        if isinstance(container, dict):
+            for label_key in ("project", "project_id", "rise_project"):
+                hint = container.get(label_key)
+                if isinstance(hint, str) and hint.strip():
+                    try:
+                        pid = uuid.UUID(hint.strip())
+                        row = db.execute(
+                            select(Project).where(
+                                Project.id == pid,
+                                Project.tenant_id == tenant_id,
+                            )
+                        ).scalar_one_or_none()
+                        if row is not None:
+                            return row.id
+                        return None
+                    except (ValueError, TypeError, AttributeError):
+                        row = db.execute(
+                            select(Project).where(
+                                Project.tenant_id == tenant_id,
+                                Project.name == hint.strip(),
+                            ).limit(1)
+                        ).scalar_one_or_none()
+                        return row.id if row is not None else None
+
+    if source == "github":
+        repo = payload.get("repository") or {}
+        full_name = repo.get("full_name") or ""
+        owner = (repo.get("owner") or {}).get("login", "")
+        name = repo.get("name", "")
+        candidates = [c for c in (full_name, f"{owner}/{name}" if owner and name else "") if c]
+        for candidate in candidates:
+            rows = db.execute(
+                select(Project).where(Project.tenant_id == tenant_id)
+            ).scalars().all()
+            for row in rows:
+                repo_url = (row.repo_url or "").strip()
+                if repo_url and candidate.lower() in repo_url.lower():
+                    return row.id
+
+    rows = db.execute(
+        select(Project).where(Project.tenant_id == tenant_id)
+    ).scalars().all()
+    if len(rows) == 1:
+        return rows[0].id
+    return None
+
+
+def tenant_has_projects(db: Session, tenant_id: uuid.UUID) -> bool:
+    """Whether the tenant owns any project (controls strict project gating)."""
+    from db.models import Project
+
+    row = db.execute(
+        select(Project.id).where(Project.tenant_id == tenant_id).limit(1)
+    ).first()
+    return row is not None

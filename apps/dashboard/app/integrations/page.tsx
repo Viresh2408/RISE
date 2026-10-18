@@ -86,7 +86,10 @@ function IntegrationsContent() {
   };
 
   const fetchIntegrations = useCallback(async () => {
-    if (!session?.token) return;
+    if (!session?.token) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const data = await apiClient.listIntegrations(session.token);
@@ -114,19 +117,20 @@ function IntegrationsContent() {
     setConnectError(null);
     try {
       const res = await apiClient.connectIntegration(session.token, connectTarget.type);
-      // The connect endpoint returns a provider authorization URL (OAuth-style
-      // handoff). Hand the browser off to complete the grant. The integration
-      // is NOT connected until the operator finishes authorization and returns,
-      // so we must not report success here.
+      // OAuth-backed integrations hand the browser to the provider. Webhook and
+      // local/demo integrations are connected directly and return a success
+      // message without a redirect URL.
       if (res?.redirect_url) {
         window.location.href = res.redirect_url;
         return;
       }
-      // No authorization URL was returned — surface that honestly instead of
-      // reporting a fabricated "connected successfully".
-      setConnectError(
-        'The backend did not return an authorization URL for this integration, so the connection could not be started.'
-      );
+      if (res?.success) {
+        setConnectTarget(null);
+        await fetchIntegrations();
+        showSuccess(res.message || `${connectTarget.name} connected successfully.`);
+      } else {
+        setConnectError(res?.message || 'The backend could not start this connection.');
+      }
     } catch (err: any) {
       setConnectError(err.message || 'Failed to start connection');
     } finally {

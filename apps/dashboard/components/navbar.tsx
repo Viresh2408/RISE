@@ -9,6 +9,7 @@ import {
   LogOut,
   User,
   Server,
+  FolderGit2,
   Sparkles,
   LayoutDashboard,
   BarChart2,
@@ -26,6 +27,7 @@ export const NAV_LINKS = [
   { href: '/reports', label: 'Reports', icon: BarChart2, exact: false },
   { href: '/knowledge', label: 'Knowledge', icon: BookOpen, exact: false },
   { href: '/policies', label: 'Policies', icon: Lock, exact: false },
+  { href: '/projects', label: 'Projects', icon: FolderGit2, exact: false },
   { href: '/integrations', label: 'Integrations', icon: Plug, exact: false },
 ];
 

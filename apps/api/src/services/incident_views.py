@@ -162,31 +162,16 @@ def build_root_cause_view(
             "similar_incidents": [],
         }
 
-    # No agent run yet — derive confidence from the incident's own signals.
-    computed_confidence = _compute_confidence(
-        incident.title, incident.description or "", incident.severity
-    )
+    # No agent run yet — be honest: no verified root cause exists. Never invent
+    # metric-bus/log-trace evidence; the detail page renders this empty state.
     return {
-        "cause": f"Root Cause: {incident.title}",
-        "confidence": computed_confidence,
+        "cause": None,
+        "confidence": None,
         "explanation": (
-            f"Fault Diagnosis: {incident.description or incident.title}. "
-            "Context builder analyzed logs, metric spikes, and git diffs."
+            "No automated root-cause analysis has run for this incident yet. "
+            "Request investigation to generate one."
         ),
-        "evidence": [
-            {
-                "id": f"ev-{str(incident.id)[:6]}-01",
-                "source": "Alert Ingestion Engine",
-                "type": "log_trace",
-                "description": f"Log anomaly detected on service {service_name or 'demo-app'}: {incident.description or incident.title}",
-            },
-            {
-                "id": f"ev-{str(incident.id)[:6]}-02",
-                "source": "Prometheus Metric Bus",
-                "type": "metric_spike",
-                "description": f"Error rate spiked above baseline threshold. Severity: {incident.severity}.",
-            },
-        ],
+        "evidence": [],
         "similar_incidents": [],
     }
 
@@ -211,7 +196,7 @@ def build_impact_view(
         )
     ).scalars().first()
 
-    rc_confidence = float((root_cause_data or {}).get("confidence", 0.5))
+    rc_confidence = float((root_cause_data or {}).get("confidence") or 0.5)
     correlated = len((root_cause_data or {}).get("evidence", []))
 
     if ia_row:

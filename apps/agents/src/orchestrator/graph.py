@@ -396,7 +396,13 @@ def node_execute(state: AgentState) -> AgentState:
             loop.close()
 
     if not res.get("post_action_metrics") and res.get("execution_log", {}).get("status") == "success":
-        res["post_action_metrics"] = {"health_status": "200 OK", "error_rate": 0.0}
+        # R-1 honesty fix: never fabricate a 200 OK recovery signal. No
+        # telemetry was captured on this path, so mark it explicitly missing —
+        # the verifier goes inconclusive/rollback instead of trusting a sentinel.
+        res["post_action_metrics"] = {
+            "missing_data": True,
+            "reason": "no post-action telemetry captured; cannot confirm recovery",
+        }
     return res
 
 

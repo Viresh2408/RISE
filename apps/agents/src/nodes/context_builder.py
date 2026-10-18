@@ -105,7 +105,7 @@ CONTEXT_BUILDER_SYSTEM_PROMPT: str = _SYSTEM_PROMPT_TEMPLATE.format(
 
 
 def _get_default_timeout() -> float:
-    return float(os.getenv("FETCH_TIMEOUT_S", "0.1"))
+    return float(os.getenv("FETCH_TIMEOUT_S", "5.0"))
 
 
 # ---------------------------------------------------------------------------
@@ -197,12 +197,26 @@ def fetch_github_deploys(
     effective_timeout = timeout_s if timeout_s is not None else _get_default_timeout()
     base_url = github_url or os.environ.get("GITHUB_API_URL", "https://api.github.com")
     token = github_token or os.getenv("GITHUB_READ_TOKEN") or os.getenv("GITHUB_TOKEN")
+    # Placeholder values copied from .env.example must never be sent to GitHub —
+    # they guarantee a 401 and pollute logs. Treat them as unconfigured.
+    if token and (token.startswith("your_") or token.endswith("_here") or token == "owner/repo-name"):
+        token = None
 
     headers = {"Accept": "application/vnd.github.v3+json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
 
-    repo = os.getenv("GITHUB_REPO", f"org/{resource_id}")
+    # Never fabricate a repo slug from the incident resource_id (e.g. "org/shop"
+    # 404s). GITHUB_REPO must be explicitly configured; otherwise report the
+    # source as honestly missing instead of querying a non-existent repo.
+    repo = (os.getenv("GITHUB_REPO") or "").strip()
+    if not repo or repo.startswith("your_") or repo in {"owner/repo-name", "org/shop"} or repo.startswith("org/"):
+        logger.warning(
+            "GitHub source skipped: GITHUB_REPO not configured "
+            "(resource_id=%s). Set GITHUB_REPO=owner/repo to enable deploy history.",
+            resource_id,
+        )
+        return "Source unavailable: GITHUB_REPO not configured", True
     endpoint = f"{str(base_url).rstrip('/')}/repos/{repo}/commits"
 
     try:

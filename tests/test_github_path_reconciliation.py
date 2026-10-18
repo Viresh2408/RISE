@@ -100,6 +100,7 @@ def _approver_headers():
 
 
 _REAL_PR_URL = "https://github.com/Viresh2408/RISE/pull/77"
+_GROUNDED_DIFF = "@@ -1 +1 @@\n-old\n+new\n"
 
 
 def _seed_action():
@@ -112,12 +113,20 @@ def _seed_action():
         db.add(Incident(id=incident_id, tenant_id=tenant_id, title="GitHub remediation", status="investigating", severity="SEV2"))
         db.flush()
         db.add(RemediationAction(id=action_id, tenant_id=tenant_id, incident_id=incident_id,
-            action_type="code_fix_pr", action_plan={"action_type": "code_fix_pr"}, risk_tier="critical", status="pending_approval"))
+            action_type="code_fix_pr",
+            action_plan={"action_type": "code_fix_pr",
+                         "action_steps": [{"tool": "code_fix_pr", "params": {
+                             "file": "packages/rise-core/db/session.py",
+                             "diff": _GROUNDED_DIFF,
+                         }}],
+                         "rollback_plan": [{"tool": "revert_pr", "params": {}}],
+                         "plan_rationale": "seed"},
+            risk_tier="critical", status="pending_approval"))
         db.commit()
     return incident_id, action_id
 
 
-async def _fake_commit_success(incident_id, incident_title, target_file="packages/rise-core/db/session.py", branch=None):
+async def _fake_commit_success(incident_id, incident_title, target_file="packages/rise-core/db/session.py", branch=None, validated_diff=None, **kwargs):
     """Stub the canonical GitHub service returning a genuine, verified PR."""
     return {
         "success": True,
@@ -239,8 +248,9 @@ def test_concurrent_github_approval_blocked_by_resource_lock(monkeypatch):
         _fake_commit_success,
     )
 
-    # inc-auth-pool-01 maps to packages/rise-core/db/session.py (DEMO_INCIDENT_MAP);
-    # the endpoint builds resource_id = "github:{owner}/{repo}:{target_file}".
+    # The endpoint builds resource_id = "github:{owner}/{repo}:{target_file}".
+    # The target file is resolved from root-cause evidence (WS-4a); this test
+    # seeds an action plan carrying an explicit file so the lock scope is stable.
     resource_id = "github:Viresh2408/RISE:packages/rise-core/db/session.py"
 
     # A DIFFERENT remediation currently holds the file lock (distinct owner so the

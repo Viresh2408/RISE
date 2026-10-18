@@ -94,7 +94,8 @@ def evaluate_rule_based_verification(
         )
 
     health_status = post_action_metrics.get("health_status") or post_action_metrics.get("status")
-    if health_status in ("error", "500", "unhealthy", "down", "fail"):
+    normalized_health = str(health_status).strip().lower() if health_status is not None else ""
+    if normalized_health in ("error", "500", "unhealthy", "down", "fail", "degraded"):
         return VerificationResult(
             status="failed",
             checks=[
@@ -108,9 +109,15 @@ def evaluate_rule_based_verification(
             recommendation="rollback",
         )
 
-    # Check for missing/incomplete metrics or ambiguous indicators
+    # Check for missing/incomplete metrics or ambiguous indicators. Explicit
+    # unmeasured markers are never a positive health signal, even when a caller
+    # also supplied a zero-valued placeholder.
     is_ambiguous = post_action_metrics.get("ambiguous") is True or not post_action_metrics
-    missing_data = post_action_metrics.get("missing_data") is True
+    missing_data = (
+        post_action_metrics.get("missing_data") is True
+        or post_action_metrics.get("unmeasured") is True
+        or normalized_health in {"unknown", "unavailable", "unmeasured", "missing"}
+    )
 
     if is_ambiguous or missing_data:
         return VerificationResult(
@@ -121,6 +128,20 @@ def evaluate_rule_based_verification(
                     result="fail",
                     value="incomplete_or_ambiguous_data",
                     threshold="complete_unambiguous_data",
+                )
+            ],
+            recommendation="rollback",
+        )
+
+    if health_status is None and post_action_metrics.get("error_rate") is None:
+        return VerificationResult(
+            status="inconclusive",
+            checks=[
+                CheckResult(
+                    name="metric_completeness",
+                    result="fail",
+                    value="no_measured_health_or_error_signal",
+                    threshold="measured_health_or_error_signal",
                 )
             ],
             recommendation="rollback",
@@ -142,21 +163,24 @@ def evaluate_rule_based_verification(
             recommendation="rollback",
         )
 
-    # Check for GitHub PR verification if execution involved a GitHub code fix / PR action
+    # Check for GitHub PR verification if execution involved a GitHub code fix / PR action.
+    # Every check value comes from the supplied measured signal; do not fill in
+    # a synthetic HTTP status or zero error rate when that signal is absent.
     checks = [
         CheckResult(
             name="health_check_endpoint",
             result="pass",
-            value="200 OK",
+            value=str(health_status),
             threshold="healthy",
         ),
-        CheckResult(
+    ]
+    if error_rate is not None:
+        checks.append(CheckResult(
             name="error_rate",
             result="pass",
-            value=f"{error_rate if error_rate is not None else '0.0'}%",
+            value=f"{error_rate}%",
             threshold="<= 1.0%",
-        ),
-    ]
+        ))
 
     exec_result_str = execution_log.get("result") or ""
     if "Created PR:" in exec_result_str:
@@ -289,6 +313,196 @@ async def verify_github_pr_live(
             await client.aclose()
 
 
+def get_settle_window_s() -> float:
+    """Settle window: scrape_interval + alert for-duration + margin.
+
+    Verification must wait LONGER than Prometheus ``scrape_interval`` plus the
+    alert rule's ``for:`` duration before re-querying, so it cannot read
+    pre-fix samples and wrongly conclude recovery (or non-recovery).
+    """
+    try:
+        scrape_interval = float(os.getenv("PROMETHEUS_SCRAPE_INTERVAL_S", "15"))
+    except ValueError:
+        scrape_interval = 15.0
+    try:
+        alert_for = float(os.getenv("ALERT_FOR_SECONDS", "30"))
+    except ValueError:
+        alert_for = 30.0
+    return scrape_interval + alert_for + 5.0
+
+
+def _config_query(config: dict[str, Any], keys: tuple[str, ...]) -> tuple[Optional[str], Optional[str]]:
+    """Find the first non-empty query in a project health configuration."""
+    nested: list[dict[str, Any]] = [config]
+    for key in ("prometheus", "health", "telemetry"):
+        value = config.get(key)
+        if isinstance(value, dict):
+            nested.append(value)
+    for values in nested:
+        for key in keys:
+            query = values.get(key)
+            if isinstance(query, str) and query.strip():
+                return query.strip(), key
+    return None, None
+
+
+def _configured_threshold(config: dict[str, Any]) -> float:
+    for values in (config, config.get("prometheus"), config.get("health"), config.get("telemetry")):
+        if not isinstance(values, dict):
+            continue
+        for key in ("error_threshold", "threshold"):
+            value = values.get(key)
+            if value is not None:
+                try:
+                    return float(value)
+                except (TypeError, ValueError):
+                    continue
+    return 1.0
+
+
+def _looks_like_availability_query(query: str) -> bool:
+    normalized = re.sub(r"\s+", "", query.lower())
+    if normalized in {"up", "up{}", "probe_success", "probe_success{}"}:
+        return True
+    # Aggregated availability queries still return 0/1. Error-oriented
+    # queries must win this heuristic so a metric such as
+    # rate(http_requests_total{code=~"5.."}[5m]) is treated as an error signal.
+    if any(term in normalized for term in ("error", "failure", "5xx", "status=~\"5")):
+        return False
+    return bool(re.search(r"\b(up|probe_success)\b", query.lower()))
+
+
+def select_project_health_signal(health_config: Any) -> dict[str, Any]:
+    """Select a measured project signal, preferring configured health/error queries.
+
+    ``health_config`` is intentionally JSON-shaped and has no stricter schema in
+    the project aggregate. Support the established flat and nested forms while
+    keeping ``up`` as the conservative availability fallback. The caller passes
+    ``signal_kind`` so a zero availability value cannot be mistaken for a low
+    error rate.
+    """
+    config = health_config if isinstance(health_config, dict) else {}
+    error_query, _ = _config_query(
+        config, ("error_query", "error_rate_query", "error_promql", "error_signal"))
+    if error_query is not None:
+        return {
+            "promql": error_query,
+            "signal_kind": "error",
+            "error_threshold": _configured_threshold(config),
+        }
+
+    query, query_key = _config_query(
+        config, ("health_query", "health_promql", "promql", "prometheus_query", "query", "availability_query"))
+    if query is None:
+        return {"promql": "up", "signal_kind": "availability", "error_threshold": 1.0}
+
+    if query_key == "availability_query" or query_key in {"health_query", "health_promql"}:
+        kind = "availability"
+    else:
+        kind = "availability" if _looks_like_availability_query(query) else "error"
+    return {
+        "promql": query,
+        "signal_kind": kind,
+        "error_threshold": _configured_threshold(config),
+    }
+
+
+async def verify_recovery_live(
+    promql: str,
+    *,
+    fix_completed_at: Optional[float] = None,
+    now: Optional[float] = None,
+    error_threshold: float = 1.0,
+    signal_kind: Optional[str] = None,
+    http_client: Optional[httpx.AsyncClient] = None,
+) -> Dict[str, Any]:
+    """Re-query Prometheus for measured post-fix recovery (WS-4b/c).
+
+    Returns ``{"recovered": bool, "reason": str, "samples": [...]}``.
+    - Backend unreachable -> ``recovered=False`` ("source unavailable"), never
+      a fabricated recovery.
+    - Newest sample older than ``fix_completed_at + settle window`` -> stale,
+      ``recovered=False`` (pre-fix samples must not pass as recovery).
+    - Otherwise ``recovered`` reflects the live values vs ``error_threshold``.
+    """
+    import time as _time
+
+    settle = get_settle_window_s()
+    now_ts = now if now is not None else _time.time()
+    base_url = os.getenv("PROMETHEUS_URL", "http://localhost:9090").rstrip("/")
+    url = f"{base_url}/api/v1/query"
+
+    close_client = False
+    client = http_client
+    if client is None:
+        client = httpx.AsyncClient(timeout=10.0)
+        close_client = True
+    try:
+        resp = await client.get(url, params={"query": promql})
+        resp.raise_for_status()
+        series = resp.json().get("data", {}).get("result", [])
+    except Exception as exc:
+        logger.warning("live verification: Prometheus unavailable: %s", exc)
+        return {"recovered": False, "reason": f"source unavailable: {exc}", "samples": []}
+    finally:
+        if close_client:
+            try:
+                await client.aclose()
+            except Exception:
+                pass
+
+    if not series:
+        return {"recovered": False, "reason": "no series returned; cannot confirm recovery", "samples": []}
+
+    try:
+        sample_times = [float((s.get("value") or [None, None])[0]) for s in series]
+    except (TypeError, ValueError, IndexError):
+        return {"recovered": False, "reason": "missing or invalid sample timestamps; cannot confirm recovery",
+                "samples": series}
+
+    if fix_completed_at is not None:
+        try:
+            settle_deadline = float(fix_completed_at) + settle
+        except (TypeError, ValueError):
+            return {"recovered": False, "reason": "invalid fix completion timestamp; cannot confirm recovery",
+                    "samples": series}
+        newest = max(sample_times)
+        # Do not sleep in the verifier. A sample is accepted only when its own
+        # timestamp proves it was captured after the complete settle window.
+        if now_ts < settle_deadline or newest < settle_deadline:
+            return {"recovered": False,
+                    "reason": (f"samples pre-date the settle window "
+                               f"(newest={newest:.0f}, need >={settle_deadline:.0f}); "
+                               f"waiting out scrape_interval + alert for-duration"),
+                    "samples": series}
+
+    try:
+        values = [float((s.get("value") or [None, None])[1]) for s in series]
+    except (TypeError, ValueError, IndexError):
+        return {"recovered": False, "reason": "non-numeric sample values; cannot confirm recovery",
+                "samples": series}
+
+    kind = signal_kind or ("availability" if _looks_like_availability_query(promql) else "error")
+    if kind == "availability":
+        down = [value for value in values if value != 1.0]
+        if down:
+            return {"recovered": False,
+                    "reason": f"availability signal is down/unavailable (values={down!r}); up==0 is not recovery",
+                    "samples": series}
+        return {"recovered": True,
+                "reason": f"availability signal is healthy (all values={values!r}), post-settle",
+                "samples": series}
+
+    worst = max(values)
+    if worst > error_threshold:
+        return {"recovered": False,
+                "reason": f"live error signal {worst} above threshold {error_threshold}",
+                "samples": series}
+    return {"recovered": True,
+            "reason": f"live error signal {worst} within threshold {error_threshold}, post-settle",
+            "samples": series}
+
+
 async def run_verification_agent(
     state: Dict[str, Any],
     *,
@@ -301,6 +515,8 @@ async def run_verification_agent(
     post_action_metrics = state.get("post_action_metrics") or state.get("verification_metrics") or {}
     baseline_metrics = state.get("baseline_metrics") or {}
     verification_window = state.get("verification_window", "5m")
+
+    live_cfg = state.get("live_verify")
 
     # Fast deterministic evaluation for known failure/ambiguous states
     rule_result = evaluate_rule_based_verification(
@@ -338,6 +554,20 @@ async def run_verification_agent(
         # Update or append github_pr_verification check
         updated_checks = [c for c in result_obj.checks if c.name != "github_pr_verification"]
         if github_check.get("verified"):
+            # Non-project remediations have no telemetry source to query. A
+            # genuinely re-fetched open PR is their positive execution proof;
+            # explicit missing/unmeasured telemetry markers still stay
+            # inconclusive. Project incidents always carry live_cfg and are
+            # decided by the measured recovery check below.
+            if (
+                not isinstance(live_cfg, dict)
+                and result_obj.status == "inconclusive"
+                and not post_action_metrics.get("missing_data")
+                and not post_action_metrics.get("unmeasured")
+            ):
+                updated_checks = [c for c in updated_checks if c.name != "metric_completeness"]
+                result_obj.status = "passed"
+                result_obj.recommendation = "close"
             updated_checks.append(
                 CheckResult(
                     name="github_pr_verification",
@@ -357,6 +587,40 @@ async def run_verification_agent(
                 )
             )
             result_obj.checks = updated_checks
+            result_obj.status = "failed"
+            result_obj.recommendation = "rollback"
+
+    # Live telemetry recovery check (WS-4b/c, opt-in via state["live_verify"]).
+    # When the caller supplies live-verify config, measured recovery DECIDES:
+    # unreachable/stale/unrecovered telemetry forces failed + rollback, even if
+    # the ordinary metric path above passed. Absence of the flag preserves the
+    # PR-only behavior for non-project incidents, without fabricating metrics.
+    if isinstance(live_cfg, dict):
+        live = await verify_recovery_live(
+            str(live_cfg.get("promql") or "up"),
+            fix_completed_at=live_cfg.get("fix_completed_at"),
+            error_threshold=float(live_cfg.get("error_threshold", 1.0)),
+            signal_kind=live_cfg.get("signal_kind"),
+            http_client=http_client,
+        )
+        live_checks = [c for c in result_obj.checks
+                       if c.name not in {"prometheus_recovery", "metric_completeness"}]
+        if live["recovered"]:
+            live_checks.append(CheckResult(
+                name="prometheus_recovery", result="pass",
+                value=live["reason"], threshold="post_settle_live_recovery"))
+            result_obj.checks = live_checks
+            # A successful measured live read is the positive evidence for a
+            # project incident. It may promote an inconclusive rule result, but
+            # never overrides an independently failed GitHub check or execution.
+            if result_obj.status != "failed":
+                result_obj.status = "passed"
+                result_obj.recommendation = "close"
+        else:
+            live_checks.append(CheckResult(
+                name="prometheus_recovery", result="fail",
+                value=live["reason"], threshold="post_settle_live_recovery"))
+            result_obj.checks = live_checks
             result_obj.status = "failed"
             result_obj.recommendation = "rollback"
 

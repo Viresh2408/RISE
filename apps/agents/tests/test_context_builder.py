@@ -264,6 +264,7 @@ def test_explicit_hanging_request_timeout() -> None:
 def test_github_fetcher_uses_read_scoped_token(monkeypatch) -> None:
     """Confirm fetch_github_deploys reads GITHUB_READ_TOKEN or GITHUB_TOKEN."""
     monkeypatch.setenv("GITHUB_READ_TOKEN", "ghp_read_only_token_abc123")
+    monkeypatch.setenv("GITHUB_REPO", "acme/shop")
 
     captured_headers = {}
 

@@ -34,7 +34,7 @@ from db.runtime import allows_local_fallbacks, deployment_environment
 
 # Load the current in-process server adapters (ADR-001).
 _ROOT_DIR = Path(__file__).resolve().parents[3]
-for _server_dir in ["mcp-kubernetes", "mcp-aws", "mcp-github", "mcp-slack"]:
+for _server_dir in ["mcp-kubernetes", "mcp-aws", "mcp-github", "mcp-slack", "mcp-observability"]:
     _p = str(_ROOT_DIR / "packages" / "mcp-servers" / _server_dir)
     if _p not in sys.path:
         sys.path.insert(0, _p)
@@ -70,6 +70,11 @@ except ImportError:
         from packages.mcp_servers.mcp_slack.slack_server import MCPSlackServer  # type: ignore
     except ImportError:
         MCPSlackServer = None  # type: ignore
+
+try:
+    from observability_server import MCPObservabilityServer
+except ImportError:
+    MCPObservabilityServer = None  # type: ignore
 
 logger = logging.getLogger(__name__)
 
@@ -562,15 +567,21 @@ class MCPGateway:
                     "params": norm_params,
                 }
             elif norm_tool in ("query_prometheus", "query_loki", "query_alertmanager"):
-                # mcp-observability tools are allow-listed for policy completeness but the
-                # backing server is not implemented in this build. Fail with a clear,
-                # typed not-implemented error instead of an opaque dispatch crash.
-                raise ToolNotImplementedError(
-                    f"Tool '{norm_tool}' is allow-listed but the mcp-observability server "
-                    f"is not implemented in this build (no Prometheus/Loki/Alertmanager backend wired).",
-                    tool_name=norm_tool,
-                    server="mcp-observability",
-                )
+                # mcp-observability: real Prometheus/Loki/Alertmanager read-through
+                # (WS-2). Unreachable backends raise honestly (source unavailable),
+                # never synthetic data. Server absent -> typed not-implemented error.
+                if MCPObservabilityServer is None:
+                    raise ToolNotImplementedError(
+                        f"Tool '{norm_tool}' is allow-listed but the mcp-observability server "
+                        f"is not importable in this build.",
+                        tool_name=norm_tool,
+                        server="mcp-observability",
+                    )
+                if getattr(self, "observability_server", None) is None:
+                    self.observability_server = MCPObservabilityServer()
+                # Backend-unreachable raises propagate honestly (source unavailable);
+                # only a missing server maps to ToolNotImplementedError.
+                return self.observability_server.handle_tool_call(norm_tool, norm_params)
             elif norm_tool in ("search_similar_incidents", "search_runbooks"):
                 # mcp-knowledge tools are allow-listed for policy completeness but the
                 # backing RAG/vector server is not implemented in this build.

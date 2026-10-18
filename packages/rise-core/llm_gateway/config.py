@@ -94,6 +94,13 @@ class GatewayConfig(BaseModel):
             val = os.environ.get(var_name, "").strip()
             if "#" in val:
                 val = val.split("#", 1)[0].strip()
+            # Reject .env.example placeholders (e.g. "your_groq_api_key_here")
+            # so misconfigured keys are skipped instead of attempted (401).
+            if not val:
+                return ""
+            lowered = val.lower()
+            if lowered.startswith("your_") or lowered.endswith("_here"):
+                return ""
             return val
 
         groq_key = _clean_env("GROQ_API_KEY")

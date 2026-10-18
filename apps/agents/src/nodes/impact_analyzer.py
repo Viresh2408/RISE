@@ -157,7 +157,7 @@ async def run_impact_analyzer_agent(
 
     # --- Signal-strength inputs for compute_risk_score ---
     # Confidence: prefer root_cause confidence; fallback to 0.5 (neutral)
-    rc_confidence: float = float(root_cause.get("confidence", 0.5))
+    rc_confidence: float = float(root_cause.get("confidence") or 0.5)
     # Correlated events = similar past incidents found + evidence items cited
     correlated_events: int = len(
         state.get("similar_past_incidents", [])

@@ -1,0 +1,28 @@
+# Prometheus scrape config for the RISE demo telemetry stack (WS-2).
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/rise-alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: "prometheus"
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: "rise-sample-app"
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["sample-app:8001"]
+        labels:
+          project: "demo-shop"
+
+  - job_name: "cadvisor"
+    static_configs:
+      - targets: ["cadvisor:8080"]

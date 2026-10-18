@@ -23,7 +23,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-3776AB.svg?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/downloads/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110.0-009688.svg?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![LangGraph](https://img.shields.io/badge/LangGraph-1.2.10-FF6B35.svg?style=for-the-badge)](https://github.com/langchain-ai/langgraph)
-[![Next.js 14](https://img.shields.io/badge/Next.js-14.1.0-000000.svg?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org/)
+[![Next.js 15](https://img.shields.io/badge/Next.js-15.5.24-000000.svg?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791.svg?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Qdrant](https://img.shields.io/badge/Qdrant-v1.9.0-DC143C.svg?style=for-the-badge)](https://qdrant.tech/)
 [![OPA](https://img.shields.io/badge/OPA-Policy%20Engine-7D3F98.svg?style=for-the-badge)](https://www.openpolicyagent.org/)
@@ -57,16 +57,31 @@
 
 > **⚠️ Implementation Status — Current vs. Target** *(status note added 2026-09-29)*
 >
-> This README describes the system's **target architecture**. Several flows are implemented and working; several are not yet wired end-to-end. The list below is the honest current state; the architecture diagrams further down are **target state** and are captioned as such where they outrun the implementation.
+> This README describes the system's **target architecture**. The list below was the honest state at the 2026-09-29 audit; the **2026-10-12 spec-alignment update** after it supersedes the struck items. Architecture diagrams further down are **target state** and are captioned as such where they outrun the implementation.
 >
-> - **Alert-triggered autonomous execution is not wired.** Webhook ingestion persists events and publishes to a Redis Stream (`stream:events`), but there is **no consumer** and `AUTO_RUN_AGENT_GRAPH` defaults **off**, so an incoming alert does not currently start the agent graph on its own. The graph runs when invoked explicitly (e.g. via the API/eval).
-> - **The auto-executed real-PR path commits a templated patch, not an LLM diff.** `commit_remediation_to_github` fetches the real file, then edits it with `apply_patch_to_text` (keyword/filename-matched replacements + a comment-prepend fallback) — **no LLM call and no patch-validator** on this path. The grounded, validated LLM diff exists only in the **agent-graph path**, which today routes to the `mcp-github` **simulation** fixture. Bridging the grounded diff into the real write path is tracked as **P0-1 (pending)**.
-> - **MCP tool servers run in-process, not as isolated daemons** (ADR-001). `kubernetes`, `aws`, `github`, and `slack` are wired in-process; `observability` and `knowledge` are **not implemented** (README-only stub directories — the gateway allow-lists their tools but raises a not-implemented error if one is dispatched). Vector-knowledge retrieval is a **separate in-process service** (`packages/rise-core/knowledge_service/`), not an MCP server.
+> **2026-10-12 update — implemented since the audit:**
+> - **Durable `stream:events` consumer exists** (`apps/agents/src/workers/event_consumer.py`: group + XACK-after-processing + reclaim + idempotency + DLQ + `PostgresSaver`). Alerts now start the agent graph without a manual trigger; the approval gate is unchanged.
+> - **Grounded diff on the real PR path** — `commit_remediation_to_github` accepts the validated LLM diff (`P0-1` closed); `approve_action` resolves the target file from root-cause evidence with no default.
+> - **Live verification with settle window** — project-scoped verification re-measures Prometheus after scrape_interval + alert `for:` + margin; unreachable/stale telemetry forces failed + rollback.
+> - **`mcp-observability` implemented** (real Prometheus/Loki/Alertmanager read-through; unreachable raises honestly). `mcp-knowledge` remains a stub.
+> - **Project-centric layer**: `Project` aggregate, onboarding API, per-project detection loop, light-Azure project dashboard (Next.js 15.5.24).
+>
+> **2026-10-14 hardening update (recommended-order items 1–6):**
+> - **Bounded consumer retries** — transient graph failures count deliveries and move to the DLQ after `EVENTS_MAX_DELIVERIES` (strict write, acked); poison envelopes are DLQ'd immediately. No request-time direct graph trigger remains (producer-only webhooks + lifespan consumer).
+> - **Project-aware ingestion** — webhooks resolve the project before creating the incident (explicit hint → repo match → single-project fallback); project-enabled tenants with no match are DLQ'd as `project_unresolved`, so no new project-less incidents. Detection-loop incidents publish to `stream:events` with `event_id` + `project_id`.
+> - **Telemetry heartbeat** — the detection cycle persists one `HealthSnapshot` aggregate per monitored project per cycle (aggregates only, never raw samples). Alertmanager accepts the shared secret via header, bearer, or `?secret=` URL mode plus a documented relay (`infra/alertmanager/relay.example.yml`).
+> - **WS-4 re-verified** — no validated diff → `409 MANUAL_PLAN_REQUIRED` with no PR; configured health/error expression (not only `up`); unmeasured/unreachable → failed/rollback; settle-window gating enforced.
+> - **Frontend green** — 28/28 vitest + `next build` green; project wizard, breadth screens, Azure palette, same-origin API proxy, register flow.
+> - **WS-6 E2E** — offline chain (`eval/e2e/run_demo.py`, LIVE/FIXTURE-labeled) green; live Playwright specs (`full-flow`, `axe`) gated on `RISE_LIVE_E2E=1` with the compose stack (sample-app + Prometheus + Alertmanager); static axe/contrast covered in CI.
+>
+> - **Alert-triggered autonomous execution is not wired.** Webhook ingestion persists events and publishes to a Redis Stream (`stream:events`), but there is **no consumer** and `AUTO_RUN_AGENT_GRAPH` defaults **off**, so an incoming alert does not currently start the agent graph on its own. The graph runs when invoked explicitly (e.g. via the API/eval). [SUPERSEDED 2026-10-12 — consumer exists, see above.]
+> - **The auto-executed real-PR path commits a templated patch, not an LLM diff.** `commit_remediation_to_github` fetches the real file, then edits it with `apply_patch_to_text` (keyword/filename-matched replacements + a comment-prepend fallback) — **no LLM call and no patch-validator** on this path. The grounded, validated LLM diff exists only in the **agent-graph path**, which today routes to the `mcp-github` **simulation** fixture. Bridging the grounded diff into the real write path is tracked as **P0-1 (pending)**. [SUPERSEDED 2026-10-12 — P0-1 closed, see above.]
+> - **MCP tool servers run in-process, not as isolated daemons** (ADR-001). `kubernetes`, `aws`, `github`, and `slack` are wired in-process; `observability` and `knowledge` are **not implemented** (README-only stub directories — the gateway allow-lists their tools but raises a not-implemented error if one is dispatched). Vector-knowledge retrieval is a **separate in-process service** (`packages/rise-core/knowledge_service/`), not an MCP server. [PARTLY SUPERSEDED 2026-10-12 — observability implemented; knowledge still a stub.]
 > - **Policy enforcement is two layers, and the MCP-gateway layer is not OPA** (ADR-002). Real OPA/Rego evaluation runs **upstream in the Risk Engine**; the MCP gateway applies a **static Python allow-list** (`evaluate_python_allowlist`) as defense-in-depth. Execution-time OPA in the tool path is target state.
-> - **Some remediation actions are simulated, and post-action metrics are sentinels.** Security actions (e.g. `block_ip_address`, `isolate_host`, `revoke_session_token`) are audited no-ops, and the `approve_action` path feeds **hardcoded** `post_action_metrics` (`health_status: "200 OK"`, `error_rate: 0.0`) into verification rather than fetching live telemetry.
+> - **Some remediation actions are simulated, and post-action metrics are sentinels.** Security actions (e.g. `block_ip_address`, `isolate_host`, `revoke_session_token`) are audited no-ops, and the `approve_action` path feeds **hardcoded** `post_action_metrics` (`health_status: "200 OK"`, `error_rate: 0.0`) into verification rather than fetching live telemetry. [SUPERSEDED 2026-10-12 for project-scoped incidents — live re-measurement with settle window; simulated security actions remain audited no-ops by design.]
 > - **LLM providers are Groq, OpenAI, Gemini, and Ollama only.** There is **no Anthropic/Claude or AWS Bedrock adapter** (`llm_gateway/providers.py`); any Bedrock reference below is aspirational.
 > - **The `apps/agents` container is liveness-only** (it compiles the graph as a fail-loud check and serves `/healthz`; it does not accept incident traffic), and **Celery runs a single SLA-timeout beat task**, not LangGraph worker pods.
-> - The **"560+ tests"** figure cited below is **unverified in this audit** — run the suite to confirm before relying on it.
+> - The **"560+ tests"** figure cited below is **unverified in this audit** — run the suite to confirm before relying on it. [SUPERSEDED 2026-10-12 — collection verified at 562 tests across `apps/api/tests`, `apps/agents/tests`, `packages/rise-core/tests` plus key root suites; see `docs/implementation-plan.md`.]
 
 ## What RISE Actually Does
 
@@ -92,9 +107,9 @@ Most "AI incident response" projects stop at "an LLM reads the logs and suggests
 
 Concretely, this project enforces:
 
-- **No code fix is ever generated without the LLM seeing the real, current file content first.** If the exact file can't be fetched from GitHub, the LLM is never called for that fix — the incident is routed to a human with an honest "no verified fix available" message. There is no fallback path that fabricates a plausible-looking diff. *(Scope: this is the **agent-graph grounded path**. The **auto-executed real-PR path** — `commit_remediation_to_github` — currently commits a **templated** patch via `apply_patch_to_text` and does **not** call an LLM; bridging the grounded diff into that path is tracked as **P0-1, pending**. See the status note at the top.)*
+- **No code fix is ever generated without the LLM seeing the real, current file content first.** If the exact file can't be fetched from GitHub, the LLM is never called for that fix — the incident is routed to a human with an honest "no verified fix available" message (`409 MANUAL_PLAN_REQUIRED`, no PR). There is no fallback path that fabricates a plausible-looking diff. *(Since 2026-10-12 this covers the **real-PR path** too: `commit_remediation_to_github` accepts the validated LLM diff and the target file is resolved from root-cause evidence with no default.)*
 
-- **Every generated patch is programmatically validated against the real file before a PR opens.** A diff with wrong line numbers or non-existent code is rejected and never reaches GitHub. *(Scope: the patch validator runs on the **agent-graph path**. The templated `apply_patch_to_text` output on the current real-PR path is not validator-checked — also P0-1.)*
+- **Every generated patch is programmatically validated against the real file before a PR opens.** A diff with wrong line numbers or non-existent code is rejected and never reaches GitHub. *(Since 2026-10-12 the patch validator gates the real-PR path; `apply_patch_to_text` survives only as an explicitly labeled templated fallback.)*
 
 - **The system cannot mark a remediation "successful" without independently re-checking the real system of record.** A PR is only considered real once RISE calls GitHub's API back and confirms it's genuinely open — not because the creation call didn't throw an error.
 
@@ -333,7 +348,7 @@ RISE/
 ├── apps/
 │   ├── api/               # FastAPI backend — REST API, webhook receivers, middleware
 │   ├── agents/            # LangGraph orchestrator, agent nodes, decision engines
-│   └── dashboard/         # Next.js 14 operator dashboard (marketing site + authenticated app)
+  │   └── dashboard/         # Next.js 15 operator dashboard (marketing site + authenticated app)
 ├── packages/
 │   ├── rise-core/         # Shared schemas, DB models, LLM Gateway, MCP client, audit logger
 │   └── mcp-servers/       # Tool servers: kubernetes, aws, github, slack, observability
@@ -582,6 +597,11 @@ Documented honestly rather than omitted:
 | **Observability & Knowledge MCP servers** | Not implemented — README-only stub directories with no server module; the gateway allow-lists their tools but raises a not-implemented error if one is dispatched. Vector-knowledge retrieval is a separate in-process service, not an MCP server. |
 | **Simulated actions & post-remediation metrics** | Security actions (e.g. `block_ip_address`, `isolate_host`) are audited no-ops, and the `approve_action` path feeds hardcoded sentinel `post_action_metrics` into verification rather than live telemetry. |
 | **LLM provider coverage** | Groq, OpenAI, Gemini, and Ollama only — no Anthropic/Claude or AWS Bedrock adapter. |
+| **Project-centric monitoring platform (spec scope)** | RISE today is the incident-remediation engine. The project-centric monitoring platform in the Major-Project spec — add-a-project onboarding, per-project dashboard, services/infrastructure/Kubernetes/logs/metrics/deployments/dependency-map/security, live OpenTelemetry/Prometheus/cAdvisor telemetry, ~44 screens — is **planned**, tracked in [`docs/superpowers/plans/2026-10-11-rise-spec-alignment.md`](docs/superpowers/plans/2026-10-11-rise-spec-alignment.md). |
+
+### Out of scope for the current build slice
+
+The spec-alignment plan builds a core end-to-end slice (~15–18 screens). These spec screens are explicitly **out of scope for now**, deferred to a later breadth pass: standalone Product/Features and Documentation/Resources pages; the Verify and Reset-password auth screens; the Kubernetes and Infrastructure deep-dive views; Dependency Map; Security & Code Quality; and Alert Details.
 
 ---
 

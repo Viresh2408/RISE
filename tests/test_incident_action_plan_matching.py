@@ -98,6 +98,34 @@ def test_unseeded_incident_returns_404_no_fabricated_fallback(client: TestClient
     assert resp.status_code == 404
 
 
+def test_incident_without_impact_or_action_returns_honest_empty_states(client: TestClient):
+    """No ImpactAssessment / RemediationAction must yield null impact and no fake action."""
+    db = TestingSessionLocal()
+    tenant_id = uuid.uuid4()
+    incident_id = uuid.uuid4()
+    try:
+        db.add(Tenant(id=tenant_id, name="Honest Empty Tenant"))
+        db.flush()
+        db.add(Incident(
+            id=incident_id,
+            tenant_id=tenant_id,
+            title="Unexplained latency",
+            description="p95 latency spiked without a recorded assessment",
+            status="investigating",
+            severity="SEV2",
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    headers = {"Authorization": f"Bearer {_make_jwt('viewer', tenant_id=str(tenant_id))}"}
+    resp = client.get(f"/api/v1/incidents/{incident_id}", headers=headers)
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    assert data["impact"] is None
+    assert data["actions"] == []
+
+
 def test_db_recorded_action_plan_rendered_in_incident_detail(client: TestClient):
     """Confirm that an incident with an executed/saved ActionPlan in DB returns the exact recorded steps."""
     db = TestingSessionLocal()

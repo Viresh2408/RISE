@@ -329,7 +329,7 @@ def _authorize_before_execution(
 def _record_approval_response(db: Session, action: RemediationAction, anchor: Approval, response: dict[str, Any]) -> None:
     try:
         anchor.response = response
-        action.status = "executed" if response.get("execution_status") == "verified_success" else "failed"
+        action.status = "executed" if response.get("execution_status") in ("verified_success", "simulated_noop") else "failed"
         write_audit_event(
             db, actor=f"approval:{anchor.id}", tenant_id=action.tenant_id,
             action="action.execution_completed", incident_id=action.incident_id,
@@ -340,6 +340,159 @@ def _record_approval_response(db: Session, action: RemediationAction, anchor: Ap
     except Exception as exc:
         db.rollback()
         raise HTTPException(500, detail={"code": "AUDIT_WRITE_FAILED", "message": "Execution outcome could not be recorded; reconciliation is required", "details": {}}) from exc
+
+
+def _resolve_execution_environment(db: Session, incident: Incident, action: RemediationAction) -> str:
+    """Resolve the target environment for an operational action.
+
+    Prefer the project (or affected service) the incident belongs to, then fall
+    back to the deployment environment. Never hardcode an environment: dispatching
+    a production remediation against a staging default (or vice versa) is unsafe.
+    """
+    from db.models import Project
+
+    project_id = getattr(action, "project_id", None) or getattr(incident, "project_id", None)
+    if project_id is not None:
+        proj = db.execute(
+            select(Project).where(Project.id == project_id, Project.tenant_id == incident.tenant_id)
+        ).scalar_one_or_none()
+        if proj is not None and getattr(proj, "environment", None):
+            return str(proj.environment)
+    if incident.affected_service_id is not None:
+        svc = db.execute(
+            select(Service).where(
+                Service.id == incident.affected_service_id, Service.tenant_id == incident.tenant_id
+            )
+        ).scalar_one_or_none()
+        if svc is not None and getattr(svc, "environment", None):
+            return str(svc.environment)
+    from db.runtime import deployment_environment
+
+    return deployment_environment()
+
+
+async def _execute_approved_operational_action(
+    db: Session,
+    *,
+    action: RemediationAction,
+    incident: Incident,
+    user: UserContext,
+    req: Any,
+    incident_id: str,
+    approval_note: Optional[str],
+    idempotency_key: str,
+    request_hash: str,
+) -> dict[str, Any]:
+    """Execute a human-approved operational / infrastructure action.
+
+    This is the canonical, approval-bearing path (ADR-003 / ADR-005) for every
+    action type other than the direct GitHub ``code_fix_pr`` write. The persisted
+    plan from the action row is the ONLY plan source — it is never fabricated.
+    Execution runs through the Execution Agent, which re-verifies the plan hash
+    against the persisted approval anchor, holds the plan-level resource lock, and
+    dispatches strictly through the MCP gateway (which re-checks the hash and the
+    static allow-list).
+
+    Verification independently re-measures; success is only claimed when the
+    execution actually succeeded AND verification passed. Everything else is
+    routed to a human rather than fabricated as resolved.
+    """
+    from apps.agents.src.nodes.execution import coerce_action_plan
+    from apps.agents.src.nodes.verification import run_verification_agent
+
+    op_plan = action.action_plan
+    if not isinstance(op_plan, dict) or not op_plan.get("action_steps"):
+        raise HTTPException(
+            409,
+            detail={
+                "code": "MANUAL_PLAN_REQUIRED",
+                "message": "No executable action plan is recorded for this action; manual plan required",
+                "details": {},
+            },
+        )
+    if op_plan.get("requires_manual_plan"):
+        raise HTTPException(
+            409,
+            detail={
+                "code": "MANUAL_PLAN_REQUIRED",
+                "message": "This action has no validated executable adapter; manual plan required",
+                "details": {},
+            },
+        )
+    try:
+        normalized = coerce_action_plan(op_plan)
+    except Exception as exc:
+        raise HTTPException(
+            409,
+            detail={
+                "code": "MANUAL_PLAN_REQUIRED",
+                "message": "The recorded action plan is not executable",
+                "details": {},
+            },
+        ) from exc
+    approved_hash = compute_action_plan_hash(normalized)
+
+    # Guardrail parity with the code-fix / simulated paths (ADR-005): a client
+    # supplied hash must match the canonical plan, and any DURABLE prior anchor
+    # must still match before re-execution.
+    approved_hash_req = getattr(req, "plan_hash", None) if req else None
+    if approved_hash_req and approved_hash_req != approved_hash:
+        raise _action_plan_changed_error(approved_hash_req, approved_hash)
+    prior_anchor = _persisted_approval_anchor(db, action)
+    if prior_anchor is not None and prior_anchor.plan_hash != approved_hash:
+        raise _action_plan_changed_error(prior_anchor.plan_hash, approved_hash)
+
+    environment = _resolve_execution_environment(db, incident, action)
+    service_name = _service_name(db, incident)
+
+    anchor = _authorize_before_execution(
+        db, action=action, user=user, plan_hash=approved_hash,
+        note=approval_note, key=idempotency_key, request_hash=request_hash,
+    )
+
+    exec_state: dict[str, Any] = {
+        "tenant_id": str(user.tenant_id),
+        "incident_id": incident_id,
+        "action_plan": normalized.model_dump(),
+        "approved_plan_hash": approved_hash,
+        # Fail closed if the anchor is ever absent: an approval-bearing execution
+        # must not run un-anchored (ADR-005).
+        "require_approved_hash": True,
+        "human_approval": "approved",
+        "environment": environment,
+        "affected_service": service_name or incident_id,
+    }
+    exec_result = await run_execution_agent(exec_state, db_session=db)
+    exec_log = exec_result.get("execution_log", {}) if isinstance(exec_result, dict) else {}
+    exec_log_status = exec_log.get("status") if isinstance(exec_log, dict) else None
+
+    verify_result = await run_verification_agent(exec_result, db=db)
+    ver_data = verify_result.get("verification_result", {})
+    ver_status = ver_data.get("status", "inconclusive")
+
+    # Honest classification: never report verified success unless the execution
+    # truly succeeded AND independent verification passed.
+    if exec_log_status == "success" and ver_status == "passed":
+        exec_status = "verified_success"
+        app_status = "approved"
+        incident.status = "resolved"
+        incident.resolved_at = datetime.now(timezone.utc)
+    else:
+        exec_status = "failed"
+        app_status = "requires_human"
+        incident.status = "investigating"
+
+    res = {
+        "status": app_status,
+        "execution_status": exec_status,
+        "action_type": action.action_type,
+        "environment": environment,
+        "plan_hash": approved_hash,
+        "execution_log": exec_log,
+        "verification_result": ver_data,
+    }
+    _record_approval_response(db, action, anchor, res)
+    return res
 
 
 @router.get("/decision")
@@ -451,14 +604,15 @@ async def approve_action(
                 "require_approved_hash": True,
                 "environment": "production",
                 "human_approval": "approved",
-                # Sentinel metrics: simulated security response actions are audited no-ops.
-                # We populate explicit sentinel values so the rule-based verifier does not
-                # enter the 'inconclusive on empty metrics' path, which would be misleading.
+                # Honest simulation marker: this is an audited no-op demo, not a
+                # measured remediation. Fabricating a healthy status or zero error
+                # rate would let verification close an incident on a sentinel, so
+                # we mark it explicitly unmeasured instead.
                 "post_action_metrics": {
-                    "health_status": "200 OK",
-                    "error_rate": 0.0,
                     "simulated_action": True,
+                    "unmeasured": True,
                     "action_type": sec_tool,
+                    "reason": "simulated audited no-op; no live remediation was performed",
                 },
             }
             exec_result = await run_execution_agent(sim_state, db_session=db)
@@ -467,8 +621,14 @@ async def approve_action(
             from apps.agents.src.nodes.verification import run_verification_agent
             verify_result = await run_verification_agent(exec_result, db=db)
             ver_data = verify_result.get("verification_result", {})
-            ver_status = ver_data.get("status", "passed")
-            exec_status = "verified_success" if ver_status in ("passed", "pass") else "failed"
+            ver_status = ver_data.get("status", "inconclusive")
+            # A simulated no-op is audited but never verified against live
+            # telemetry — report it as executed-simulated, not verified_success.
+            exec_status = (
+                "simulated_noop"
+                if ver_status in ("passed", "pass", "inconclusive")
+                else "failed"
+            )
 
             res = {
                 "status": "approved",
@@ -483,7 +643,18 @@ async def approve_action(
             return build_response(data=res)
 
         if action_row.action_type != "code_fix_pr":
-            raise HTTPException(409, detail={"code": "ACTION_EXECUTOR_UNAVAILABLE", "message": "This action requires the persisted infrastructure execution workflow", "details": {}})
+            res = await _execute_approved_operational_action(
+                db,
+                action=action_row,
+                incident=inc,
+                user=user,
+                req=req,
+                incident_id=incident_id,
+                approval_note=approval_note,
+                idempotency_key=idempotency_key,
+                request_hash=request_hash,
+            )
+            return build_response(data=res)
 
         # WS-4a: both the target and the grounded, validated diff are required.
         # A target without its grounded diff must never reach the GitHub path,

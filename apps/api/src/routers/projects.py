@@ -1105,6 +1105,72 @@ async def list_security_findings(
     )
 
 
+@router.get("/{project_id}/insights/narrative")
+async def get_project_narrative(
+    project_id: str,
+    user: UserContext = Depends(require_role("viewer")),
+    db: Session = Depends(get_db),
+):
+    from apps.api.src.services.project_insights import (
+        build_insight_payload,
+        get_cached_insight,
+        insight_input_hash,
+        serialize_insight,
+    )
+
+    tenant_id = _parse_uuid(user.tenant_id)
+    project = _load_project(db, project_id, tenant_id)
+    cached = get_cached_insight(db, tenant_id, project.id)
+    if cached is None:
+        return build_response(
+            data={
+                "status": "none",
+                "narrative": None,
+                "observations": [],
+                "input_hash": None,
+                "generated_at": None,
+                "stale": True,
+            }
+        )
+    current_hash = insight_input_hash(build_insight_payload(db, project, tenant_id))
+    stale = cached.input_hash != current_hash
+    return build_response(
+        data=serialize_insight(
+            cached, stale=stale, status="stale" if stale else "cached"
+        )
+    )
+
+
+@router.post("/{project_id}/insights/narrative")
+async def generate_project_narrative(
+    project_id: str,
+    force: bool = Query(default=False),
+    user: UserContext = Depends(require_role("engineer")),
+    db: Session = Depends(get_db),
+):
+    from apps.api.src.services.project_insights import (
+        InsightUnavailableError,
+        generate_project_insight,
+    )
+
+    tenant_id = _parse_uuid(user.tenant_id)
+    project = _load_project(db, project_id, tenant_id)
+    try:
+        data = await generate_project_insight(
+            db, project, tenant_id, force=force
+        )
+    except InsightUnavailableError as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "LLM_UNAVAILABLE",
+                "message": str(exc),
+                "details": {},
+            },
+        ) from exc
+    return build_response(data=data)
+
+
 class NotificationRuleCreateRequest(BaseModel):
     condition: str
     channel: str

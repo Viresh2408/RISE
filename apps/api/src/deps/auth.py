@@ -1,7 +1,7 @@
 """Authentication and Authorization Dependencies for RISE API.
 
 Implements:
-- Supabase JWT verification (HS256 via SUPABASE_JWT_SECRET).
+- Supabase JWT verification (HS256 via SUPABASE_JWT_SECRET, RS256 via SUPABASE_JWKS_URL).
 - UserContext model carrying user_id, roles, and tenant_id extracted from JWT claims.
 - ROLE_HIERARCHY: maps a minimum required role to the full set of roles that satisfy it.
 - get_current_user(): FastAPI dependency that verifies the Bearer JWT and returns UserContext.
@@ -10,14 +10,17 @@ Implements:
 
 JWT Algorithm Note
 ------------------
-Supabase issues HS256 JWTs by default.  The shared secret is available in
-Supabase → Settings → API → JWT Secret and must be set as SUPABASE_JWT_SECRET.
+Supabase can issue either HS256 JWTs (shared-secret, legacy default) or RS256 JWTs
+(asymmetric).  Configure the matching verifier:
 
-RS256 (asymmetric) support via SUPABASE_JWKS_URL is intentionally NOT implemented
-in this version.  If your Supabase project is configured to issue RS256 tokens (a
-non-default configuration), this middleware will reject all tokens.  RS256/JWKS
-verification is a follow-up task tracked separately; do not mark this auth-service
-integration as "production-ready" until that follow-up is completed for RS256 projects.
+- HS256: set SUPABASE_JWT_SECRET (Supabase → Settings → API → JWT Secret).
+- RS256: set SUPABASE_JWKS_URL (e.g. https://<project>.supabase.co/auth/v1/.well-known/jwks.json).
+
+When both are configured the token header's ``alg`` selects the verifier: an RS256
+token is verified against the JWKS URL and an HS256 token against the shared secret.
+Any other algorithm (including ``none``) is rejected.  If the token's algorithm has
+no matching configuration the request fails closed with 401 — a token is never
+accepted without signature verification.
 
 RISE_TEST_MODE Safety
 ---------------------
@@ -39,8 +42,9 @@ This order is tested explicitly in test_auth_rbac.py::TestTenantIdPrecedence.
 
 Environment Variables:
     SUPABASE_JWT_SECRET  - HS256 secret from Supabase project settings (required for
-                           production; see JWT Algorithm Note above).
-    SUPABASE_JWKS_URL    - Reserved for future RS256 JWKS support (not yet implemented).
+                           projects issuing HS256 tokens; see JWT Algorithm Note above).
+    SUPABASE_JWKS_URL    - RS256 JWKS endpoint (required for projects issuing RS256
+                           tokens; see JWT Algorithm Note above).
     RISE_TEST_MODE       - Set to "1" ONLY in local/CI environments.  The startup guard
                            in main.py enforces this restriction automatically.
     ENVIRONMENT          - Deployment environment name read by the startup guard.
@@ -50,8 +54,9 @@ from __future__ import annotations
 
 import os
 import logging
+import threading
 import uuid
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 import jwt
 from fastapi import Depends, Header, HTTPException, Request, status
@@ -64,10 +69,12 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 #: HS256 JWT secret from Supabase project → Settings → API → JWT Secret.
-#: Required for production.  See JWT Algorithm Note in module docstring.
-SUPABASE_JWT_SECRET: Optional[str] = os.getenv("SUPABASE_JWT_SECRET")
+#: Used for HS256 tokens.  See JWT Algorithm Note in module docstring.
+SUPABASE_JWT_SECRET: Optional[str] = (os.getenv("SUPABASE_JWT_SECRET") or "").strip() or None
 
-SUPABASE_JWKS_URL: Optional[str] = os.getenv("SUPABASE_JWKS_URL")
+#: RS256 JWKS endpoint (e.g. .../auth/v1/.well-known/jwks.json).
+#: Used for RS256 tokens.  See JWT Algorithm Note in module docstring.
+SUPABASE_JWKS_URL: Optional[str] = (os.getenv("SUPABASE_JWKS_URL") or "").strip() or None
 
 #: When "1", signature verification is skipped.
 #: ONLY safe in local/CI — enforced by main.py startup guard.
@@ -207,6 +214,81 @@ def _decode_without_verification(token: str) -> dict:
     )
 
 
+#: Cache of PyJWKClient instances keyed by JWKS URL.  Construction is guarded by
+#: a lock; PyJWKClient itself caches keys internally for ``_JWKS_CACHE_LIFESPAN_SECONDS``.
+_JWKS_CLIENTS: dict[str, jwt.PyJWKClient] = {}
+_JWKS_CLIENTS_LOCK = threading.Lock()
+_JWKS_CACHE_LIFESPAN_SECONDS = 300
+
+
+def _get_jwks_client(jwks_url: str) -> jwt.PyJWKClient:
+    """Return a cached PyJWKClient for *jwks_url*, creating it on first use."""
+    client = _JWKS_CLIENTS.get(jwks_url)
+    if client is None:
+        with _JWKS_CLIENTS_LOCK:
+            client = _JWKS_CLIENTS.get(jwks_url)
+            if client is None:
+                client = jwt.PyJWKClient(
+                    jwks_url,
+                    cache_keys=True,
+                    lifespan=_JWKS_CACHE_LIFESPAN_SECONDS,
+                )
+                _JWKS_CLIENTS[jwks_url] = client
+    return client
+
+
+def _signing_key_for_token(token: str, jwks_url: str) -> Any:
+    """Resolve the RS256 signing key for *token* from the JWKS endpoint.
+
+    On an unknown ``kid`` (the normal symptom of provider key rotation) the
+    cached key set is force-refreshed exactly once and the lookup retried.  If
+    the key still cannot be resolved, the original ``PyJWKClientError`` is
+    re-raised so the caller fails closed.
+    """
+    client = _get_jwks_client(jwks_url)
+    try:
+        return client.get_signing_key_from_jwt(token).key
+    except jwt.PyJWKClientError:
+        client.get_signing_keys(refresh=True)
+        return client.get_signing_key_from_jwt(token).key
+
+
+def _unauthorized(message: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail={"code": "UNAUTHORIZED", "message": message, "details": {}},
+    )
+
+
+def _verify_token_rs256(token: str, jwks_url: str) -> dict:
+    """Verify and decode a Supabase RS256 JWT using the configured JWKS endpoint.
+
+    The ``alg`` header is checked explicitly *before* decoding to prevent
+    algorithm-confusion attacks (e.g. swapping RS256 for HS256/none).  Only
+    RS256 is passed to ``jwt.decode`` as an accepted algorithm.
+
+    Raises:
+        jwt.PyJWTError: if the token is expired, tampered, or otherwise invalid.
+        jwt.PyJWKClientError: if no signing key can be resolved for the token.
+    """
+    header = jwt.get_unverified_header(token)
+    if header.get("alg") != "RS256":
+        raise _unauthorized("JWT algorithm is not accepted for RS256 verification.")
+
+    signing_key = _signing_key_for_token(token, jwks_url)
+    return jwt.decode(
+        token,
+        key=signing_key,
+        algorithms=["RS256"],
+        options={
+            "verify_exp": True,
+            "verify_iat": True,
+            "verify_aud": False,  # Supabase audience value varies per project
+            "leeway": 30,
+        },
+    )
+
+
 def _verify_token(token: str) -> dict:
     """Verify a JWT and return its decoded payload.
 
@@ -215,70 +297,78 @@ def _verify_token(token: str) -> dict:
     1. RISE_TEST_MODE=1  — skip signature verification.  Only reachable in
        local/CI because main.py refuses to start otherwise.
 
-    2. SUPABASE_JWT_SECRET set — HS256 HMAC verification.  This is the
-       production code path for all standard Supabase projects.
+    2. The token header's ``alg`` selects the verifier:
+       - ``RS256`` — verified against SUPABASE_JWKS_URL.  Fails closed if the
+         JWKS URL is not configured.
+       - ``HS256`` — verified against SUPABASE_JWT_SECRET.  Fails closed if the
+         secret is not configured.
+       - anything else (including ``none``) — rejected.
 
-    3. Neither set — FAIL CLOSED.  Reject the request rather than accept an
-       unverified token.  The startup guard in main.py
-       (_validate_auth_configuration) refuses to boot in this state, so this
-       branch is defense-in-depth for a bypassed guard, never a dev shortcut.
-       RS256/JWKS is not yet implemented; see module docstring.
+    3. If the selected verifier is unconfigured — FAIL CLOSED.  Reject the
+       request rather than accept an unverified token.  The startup guard in
+       main.py (_validate_auth_configuration) refuses to boot when neither
+       SUPABASE_JWT_SECRET nor SUPABASE_JWKS_URL is set, so this branch is
+       defense-in-depth for a bypassed guard, never a dev shortcut.
 
     Raises:
-        HTTPException 401: if the token is invalid, expired, malformed, or if
-            no verification secret is configured (fail closed).
+        HTTPException 401: if the token is invalid, expired, malformed, uses an
+            unsupported algorithm, or no matching verifier is configured.
     """
     test_mode = os.getenv("RISE_TEST_MODE", "1" if RISE_TEST_MODE else "0") == "1"
     if test_mode:
         try:
             return _decode_without_verification(token)
         except jwt.DecodeError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail={"code": "UNAUTHORIZED", "message": f"Malformed JWT: {exc}", "details": {}},
-            ) from exc
+            raise _unauthorized(f"Malformed JWT: {exc}") from exc
 
-    secret = os.getenv("SUPABASE_JWT_SECRET", SUPABASE_JWT_SECRET)
-    if secret:
-        try:
+    secret = (os.getenv("SUPABASE_JWT_SECRET", SUPABASE_JWT_SECRET or "") or "").strip()
+    jwks_url = (os.getenv("SUPABASE_JWKS_URL", SUPABASE_JWKS_URL or "") or "").strip()
+
+    try:
+        header = jwt.get_unverified_header(token)
+    except jwt.DecodeError as exc:
+        raise _unauthorized(f"Malformed JWT: {exc}") from exc
+
+    alg = header.get("alg")
+    try:
+        if alg == "RS256":
+            if not jwks_url:
+                logger.error(
+                    "Received an RS256 token but SUPABASE_JWKS_URL is not configured. "
+                    "Refusing to authenticate without signature verification."
+                )
+                raise _unauthorized(
+                    "RS256 tokens are not accepted: SUPABASE_JWKS_URL is not configured."
+                )
+            return _verify_token_rs256(token, jwks_url)
+
+        if alg == "HS256":
+            if not secret:
+                logger.error(
+                    "Received an HS256 token but SUPABASE_JWT_SECRET is not configured. "
+                    "Refusing to authenticate without signature verification."
+                )
+                raise _unauthorized(
+                    "HS256 tokens are not accepted: SUPABASE_JWT_SECRET is not configured."
+                )
             return _verify_token_hs256(token, secret)
-        except jwt.ExpiredSignatureError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail={"code": "UNAUTHORIZED", "message": "Token has expired.", "details": {}},
-            ) from exc
-        except jwt.InvalidSignatureError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail={"code": "UNAUTHORIZED", "message": "Token signature is invalid.", "details": {}},
-            ) from exc
-        except jwt.DecodeError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail={"code": "UNAUTHORIZED", "message": f"Malformed JWT: {exc}", "details": {}},
-            ) from exc
-        except jwt.PyJWTError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail={"code": "UNAUTHORIZED", "message": "Authentication failed.", "details": {}},
-            ) from exc
+    except HTTPException:
+        raise
+    except jwt.ExpiredSignatureError as exc:
+        raise _unauthorized("Token has expired.") from exc
+    except jwt.InvalidSignatureError as exc:
+        raise _unauthorized("Token signature is invalid.") from exc
+    except jwt.PyJWKClientError as exc:
+        raise _unauthorized("Unable to resolve a signing key for this token.") from exc
+    except jwt.InvalidAlgorithmError as exc:
+        raise _unauthorized("JWT algorithm is not accepted.") from exc
+    except jwt.DecodeError as exc:
+        raise _unauthorized(f"Malformed JWT: {exc}") from exc
+    except jwt.PyJWTError as exc:
+        raise _unauthorized("Authentication failed.") from exc
 
-    # Fail closed: no verification secret is configured and RISE_TEST_MODE is off.
-    # The startup guard in main.py (_validate_auth_configuration) refuses to boot in
-    # this state, so reaching here means the guard was bypassed. Never decode a token
-    # without verifying its signature — reject the request instead.
-    logger.error(
-        "SUPABASE_JWT_SECRET is not set and RISE_TEST_MODE is off. "
-        "Refusing to authenticate a token without signature verification."
-    )
-    raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail={
-            "code": "UNAUTHORIZED",
-            "message": "Authentication is not configured; token cannot be verified.",
-            "details": {},
-        },
-    )
+    logger.error("Rejected JWT with unsupported algorithm %r.", alg)
+    raise _unauthorized(f"Unsupported JWT algorithm: {alg!r}.")
 
 
 # ---------------------------------------------------------------------------

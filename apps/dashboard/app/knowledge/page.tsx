@@ -104,7 +104,7 @@ export default function KnowledgePage() {
   const allTags = Array.from(new Set(entries.flatMap((e) => e.tags || [])));
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] text-[#0E0B14]">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
       {/* Shell Navbar remains dark */}
       <Navbar />
 
@@ -112,11 +112,11 @@ export default function KnowledgePage() {
         {/* Header Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h1 className={tx('sectionHeadline', 'text-[#0E0B14] flex items-center gap-3')}>
-              <BookOpen className="w-8 h-8 text-[#4C2A85]" />
+            <h1 className={tx('sectionHeadline', 'text-[#0F172A] flex items-center gap-3')}>
+              <BookOpen className="w-8 h-8 text-[#155EEF]" />
               <span>Incident Knowledge & Runbooks</span>
             </h1>
-            <p className={tx('sectionSubhead', 'text-[#5A5550] mt-1')}>
+            <p className={tx('sectionSubhead', 'text-[#475569] mt-1')}>
               Curated runbooks, historical resolution steps, and semantic search vector repository
             </p>
           </div>
@@ -124,7 +124,7 @@ export default function KnowledgePage() {
           <div className="flex items-center gap-3">
             <button
               onClick={fetchKnowledge}
-              className="inline-flex items-center gap-2 rounded-lg border border-[#E8E2D9] bg-white px-4 py-2 text-xs font-semibold text-[#0E0B14] hover:bg-[#E8E2D9]/20 transition-colors shadow-sm"
+              className="inline-flex items-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#0F172A] hover:bg-[#CBD5E1] transition-colors shadow-sm"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>Refresh</span>
@@ -133,7 +133,7 @@ export default function KnowledgePage() {
             {canAdd && (
               <button
                 onClick={() => { setCreateError(null); setShowCreateModal(true); }}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#4C2A85] px-4 py-2 text-xs font-semibold text-[#FAF7F2] hover:bg-[#8B5CF6] transition-colors shadow-md"
+                className="inline-flex items-center gap-2 rounded-lg bg-[#155EEF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#155EEF] transition-colors shadow-md"
               >
                 <Plus className="w-4 h-4" />
                 <span>Add Runbook</span>
@@ -145,7 +145,7 @@ export default function KnowledgePage() {
         {/* Search & Tag Filter Bar */}
         <div className="space-y-4">
           <div className="relative max-w-2xl">
-            <Search className="pointer-events-none absolute left-4 top-3.5 h-4 w-4 text-[#6B6560]" />
+            <Search className="pointer-events-none absolute left-4 top-3.5 h-4 w-4 text-[#475569]" />
             <input
               type="text"
               value={searchQuery}
@@ -153,7 +153,7 @@ export default function KnowledgePage() {
               placeholder="Search runbooks, incident patterns, vector query..."
               className={tx(
                 'inputText',
-                'w-full rounded-xl border border-[#E8E2D9] bg-white pl-11 pr-4 py-3 text-[#0E0B14] placeholder-[#6B6560]/60 shadow-sm focus:border-[#8B5CF6] focus:outline-none focus:ring-2 focus:ring-[#8B5CF6]/20 transition-all'
+                'w-full rounded-xl border border-[#CBD5E1] bg-white pl-11 pr-4 py-3 text-[#0F172A] placeholder-[#94A3B8] shadow-sm focus:border-[#155EEF] focus:outline-none focus:ring-2 focus:ring-[#155EEF]/20 transition-all'
               )}
             />
           </div>
@@ -161,13 +161,13 @@ export default function KnowledgePage() {
           {/* Tag Filter Chips (Blast Radius Pill Visual Style) */}
           {allTags.length > 0 && (
             <div className="flex items-center gap-2 flex-wrap">
-              <span className={tx('cardMeta', 'text-[#5A5550]')}>Filter Tags:</span>
+              <span className={tx('cardMeta', 'text-[#475569]')}>Filter Tags:</span>
               <button
                 onClick={() => setSelectedTag(null)}
                 className={`px-3 py-1 rounded-full text-xs font-semibold transition-all ${
                   selectedTag === null
-                    ? 'bg-[#4C2A85] text-[#FAF7F2]'
-                    : 'bg-[#4C2A85]/10 text-[#4C2A85] border border-[#4C2A85]/30 hover:bg-[#4C2A85]/20'
+                    ? 'bg-[#155EEF] text-white'
+                    : 'bg-[#E8F0FE] text-[#155EEF] border border-[#155EEF]/30 hover:bg-[#E8F0FE]'
                 }`}
               >
                 All
@@ -178,8 +178,8 @@ export default function KnowledgePage() {
                   onClick={() => setSelectedTag(selectedTag === tag ? null : tag)}
                   className={`px-3 py-1 rounded-full text-xs font-semibold transition-all ${
                     selectedTag === tag
-                      ? 'bg-[#4C2A85] text-[#FAF7F2]'
-                      : 'bg-[#4C2A85]/10 text-[#4C2A85] border border-[#4C2A85]/30 hover:bg-[#4C2A85]/20'
+                      ? 'bg-[#155EEF] text-white'
+                      : 'bg-[#E8F0FE] text-[#155EEF] border border-[#155EEF]/30 hover:bg-[#E8F0FE]'
                   }`}
                 >
                   #{tag}
@@ -193,11 +193,11 @@ export default function KnowledgePage() {
             but never rendered, so a failed fetch fell through to the "no
             results" empty state and looked like a successful empty search. */}
         {error && !loading && (
-          <div className="flex items-start gap-3 rounded-xl border border-[#EF4444]/30 bg-[#EF4444]/10 p-4 text-[#EF4444]">
+          <div className="flex items-start gap-3 rounded-xl border border-[#B42318] bg-[#FEE4E2] p-4 text-[#B42318]">
             <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" />
             <div>
               <p className="text-sm font-semibold">Failed to load runbooks</p>
-              <p className="text-xs font-mono mt-0.5 text-[#0E0B14]/70">{error}</p>
+              <p className="text-xs font-mono mt-0.5 text-[#475569]">{error}</p>
             </div>
           </div>
         )}
@@ -229,27 +229,27 @@ export default function KnowledgePage() {
               <div
                 key={entry.id}
                 data-testid="knowledge-card"
-                className="rounded-xl border border-[#E8E2D9] bg-white p-6 shadow-sm hover:border-[#8B5CF6] hover:shadow-md transition-all duration-200 flex flex-col justify-between space-y-4"
+                className="rounded-xl border border-[#CBD5E1] bg-white p-6 shadow-sm hover:border-[#155EEF] hover:shadow-md transition-all duration-200 flex flex-col justify-between space-y-4"
               >
                 <div className="space-y-3">
                   {/* Title uses Fraunces (reading-focused departure) */}
-                  <h3 className={tx('sectionSubhead', 'text-[#0E0B14] font-serif font-semibold')}>
+                  <h3 className={tx('sectionSubhead', 'text-[#0F172A] font-serif font-semibold')}>
                     {entry.title}
                   </h3>
 
                   {/* Preview */}
-                  <p className={tx('bodyProse', 'text-[#5A5550] text-sm line-clamp-3')}>
+                  <p className={tx('bodyProse', 'text-[#475569] text-sm line-clamp-3')}>
                     {entry.content}
                   </p>
                 </div>
 
-                <div className="space-y-3 pt-3 border-t border-[#E8E2D9]">
+                <div className="space-y-3 pt-3 border-t border-[#CBD5E1]">
                   {/* Tag Chips — verified WCAG 8.93:1 contrast */}
                   <div className="flex items-center gap-1.5 flex-wrap">
                     {entry.tags?.map((tag, i) => (
                       <span
                         key={i}
-                        className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#EDEAF3] text-[#4C2A85] border border-[#4C2A85]/20"
+                        className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#EDEAF3] text-[#155EEF] border border-[#155EEF]"
                       >
                         #{tag}
                       </span>
@@ -257,7 +257,7 @@ export default function KnowledgePage() {
                   </div>
 
                   {/* Metadata */}
-                  <div className="flex items-center justify-between text-xs text-[#6B6560] font-mono">
+                  <div className="flex items-center justify-between text-xs text-[#475569] font-mono">
                     <span>{entry.service || 'global'}</span>
                     <span className="tabular-nums">
                       {new Date(entry.created_at).toLocaleDateString()}
@@ -271,84 +271,84 @@ export default function KnowledgePage() {
 
         {/* Add Runbook Modal */}
         {showCreateModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 text-[#0E0B14]">
-            <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border border-[#E8E2D9] bg-white p-6 shadow-2xl space-y-6">
-              <div className="flex items-center justify-between border-b border-[#E8E2D9] pb-4">
-                <h3 className={tx('sectionHeader', 'text-[#0E0B14] normal-case text-lg font-semibold')}>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 text-[#0F172A]">
+            <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border border-[#CBD5E1] bg-white p-6 shadow-2xl space-y-6">
+              <div className="flex items-center justify-between border-b border-[#CBD5E1] pb-4">
+                <h3 className={tx('sectionHeader', 'text-[#0F172A] normal-case text-lg font-semibold')}>
                   Curate New Knowledge Base Runbook
                 </h3>
-                <button onClick={() => { setShowCreateModal(false); setCreateError(null); }} className="text-[#6B6560] hover:text-[#0E0B14]">
+                <button onClick={() => { setShowCreateModal(false); setCreateError(null); }} className="text-[#475569] hover:text-[#0F172A]">
                   <X className="h-5 w-5" />
                 </button>
               </div>
 
               <form onSubmit={handleCreateSubmit} className="space-y-4">
                 <div className="space-y-1.5">
-                  <label className={tx('formLabel', 'text-[#6B6560]')}>Runbook Title</label>
+                  <label className={tx('formLabel', 'text-[#475569]')}>Runbook Title</label>
                   <input
                     type="text"
                     required
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
                     placeholder="e.g. Redis Cluster OOM Mitigation"
-                    className="w-full rounded-lg border border-[#E8E2D9] bg-[#FAF7F2] px-3.5 py-2 text-sm text-[#0E0B14] focus:border-[#8B5CF6] focus:outline-none"
+                    className="w-full rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#155EEF] focus:outline-none"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className={tx('formLabel', 'text-[#6B6560]')}>Target Service</label>
+                  <label className={tx('formLabel', 'text-[#475569]')}>Target Service</label>
                   <input
                     type="text"
                     required
                     value={newService}
                     onChange={(e) => setNewService(e.target.value)}
                     placeholder="e.g. auth-service"
-                    className="w-full rounded-lg border border-[#E8E2D9] bg-[#FAF7F2] px-3.5 py-2 text-sm text-[#0E0B14] focus:border-[#8B5CF6] focus:outline-none"
+                    className="w-full rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#155EEF] focus:outline-none"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className={tx('formLabel', 'text-[#6B6560]')}>Tags (Comma-separated)</label>
+                  <label className={tx('formLabel', 'text-[#475569]')}>Tags (Comma-separated)</label>
                   <input
                     type="text"
                     value={newTagsStr}
                     onChange={(e) => setNewTagsStr(e.target.value)}
                     placeholder="e.g. redis, oom, memory"
-                    className="w-full rounded-lg border border-[#E8E2D9] bg-[#FAF7F2] px-3.5 py-2 text-xs font-mono text-[#0E0B14] focus:border-[#8B5CF6] focus:outline-none"
+                    className="w-full rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2 text-xs font-mono text-[#0F172A] focus:border-[#155EEF] focus:outline-none"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className={tx('formLabel', 'text-[#6B6560]')}>Runbook Content (Markdown)</label>
+                  <label className={tx('formLabel', 'text-[#475569]')}>Runbook Content (Markdown)</label>
                   <textarea
                     required
                     rows={6}
                     value={newContent}
                     onChange={(e) => setNewContent(e.target.value)}
                     placeholder="Provide detailed diagnostic steps, commands, and rollback instructions..."
-                    className="w-full rounded-lg border border-[#E8E2D9] bg-[#FAF7F2] px-3.5 py-2 text-xs font-mono text-[#0E0B14] focus:border-[#8B5CF6] focus:outline-none"
+                    className="w-full rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2 text-xs font-mono text-[#0F172A] focus:border-[#155EEF] focus:outline-none"
                   />
                 </div>
 
                 {createError && (
-                  <div className="flex items-start gap-2 rounded-lg border border-[#EF4444]/30 bg-[#EF4444]/10 p-3 text-xs font-mono text-[#EF4444]">
+                  <div className="flex items-start gap-2 rounded-lg border border-[#B42318] bg-[#FEE4E2] p-3 text-xs font-mono text-[#B42318]">
                     <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                     <span>{createError}</span>
                   </div>
                 )}
 
-                <div className="flex justify-end gap-3 pt-4 border-t border-[#E8E2D9]">
+                <div className="flex justify-end gap-3 pt-4 border-t border-[#CBD5E1]">
                   <button
                     type="button"
                     onClick={() => { setShowCreateModal(false); setCreateError(null); }}
-                    className="rounded-lg border border-[#E8E2D9] px-4 py-2 text-xs font-semibold text-[#0E0B14] hover:bg-[#FAF7F2]"
+                    className="rounded-lg border border-[#CBD5E1] px-4 py-2 text-xs font-semibold text-[#0F172A] hover:bg-[#E8F0FE]"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={creating}
-                    className="rounded-lg bg-[#4C2A85] px-5 py-2 text-xs font-semibold text-[#FAF7F2] hover:bg-[#8B5CF6] disabled:opacity-50"
+                    className="rounded-lg bg-[#155EEF] px-5 py-2 text-xs font-semibold text-white hover:bg-[#155EEF] disabled:opacity-50"
                   >
                     {creating ? 'Saving Runbook...' : 'Save Runbook'}
                   </button>

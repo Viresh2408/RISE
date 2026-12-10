@@ -15,6 +15,7 @@ from .audit import router as audit_router
 from .health import router as health_router
 from .projects import router as projects_router
 from .projects import teams_router as project_teams_router
+from .alerts import router as alerts_router
 from .github_preview import router as github_preview_router
 
 ALL_ROUTERS = [
@@ -35,4 +36,5 @@ ALL_ROUTERS = [
     github_preview_router,
     projects_router,
     project_teams_router,
+    alerts_router,
 ]

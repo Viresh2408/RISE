@@ -25,7 +25,24 @@ const CORE_ROUTES = [
   '/knowledge',
   '/integrations',
   '/reports',
+  '/auth/verify',
+  '/auth/reset-password',
 ];
+
+// Detail routes need real ids from the seeded stack; audit them only when supplied.
+const seededProject = process.env.RISE_SEEDED_PROJECT_ID;
+if (seededProject) {
+  CORE_ROUTES.push(
+    `/projects/${seededProject}/resources`,
+    `/projects/${seededProject}/security`,
+    `/projects/${seededProject}/insights`,
+  );
+}
+
+const seededAlert = process.env.RISE_SEEDED_ALERT_ID;
+if (seededAlert) {
+  CORE_ROUTES.push(`/alerts/${seededAlert}`);
+}
 
 async function loadAxeRunner(): Promise<{
   AxeBuilder: new (args: { page: unknown }) => {

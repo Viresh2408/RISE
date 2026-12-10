@@ -8,6 +8,7 @@ import pytest
 from apps.agents.src.orchestrator.graph import (
     AgentState,
     create_orchestrator_graph,
+    node_decide,
     run_node_with_retry_and_timeout,
 )
 
@@ -68,9 +69,13 @@ def test_noop_needs_approval_then_approved():
     app.update_state(config, {"human_approval": "approved"})
     final_state = app.invoke(None, config=config)
 
-    assert final_state.get("status") == "completed"
-    assert final_state.get("human_approval") == "approved"
-    assert final_state.get("current_step") == "close"
+    # No live telemetry exists for this no-op restart, so the honest verdict is
+    # inconclusive — the orchestrator fails closed into rollback + re-review
+    # rather than fabricating a recovery and auto-closing the incident.
+    verification_result = final_state.get("verification_result") or {}
+    assert verification_result.get("status") == "inconclusive"
+    assert final_state.get("await_human_reason") == "rollback_complete"
+    assert final_state.get("current_step") == "await_human"
 
 
 def test_noop_needs_approval_then_rejected():
@@ -247,3 +252,23 @@ def test_postgres_checkpoint_resume():
 
         checkpoint_state = app.get_state(config)
         assert checkpoint_state.values.get("status") == "completed"
+
+
+def test_decide_escalates_instead_of_fabricating_plan():
+    """A Decision carrying no action_plan must escalate, never fabricate a plan.
+
+    Regression for the removed hardcoded restart_pod/auth-1 fallback: the system
+    must never be more confident than the evidence. An incomplete decision is
+    escalated for human review rather than silently given a made-up remediation.
+    """
+    state: AgentState = {
+        "tenant_id": str(uuid.uuid4()),
+        "incident_id": str(uuid.uuid4()),
+        "decision": {"requires_approval": False, "risk_tier": "low"},
+    }
+
+    result = node_decide(state)
+
+    assert result.get("should_escalate") is True
+    assert "action_plan" not in result
+    assert result.get("error")

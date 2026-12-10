@@ -115,6 +115,7 @@ def publish_event(
     resource_id: str,
     severity_hint: str,
     project_id: Optional[str] = None,
+    agent_run_id: Optional[str] = None,
 ) -> Any:
     """Publish a successfully ingested event to the main event bus.
 
@@ -139,6 +140,8 @@ def publish_event(
         "created_at": timestamp,
         "timestamp": timestamp,
     }
+    if agent_run_id:
+        entry["agent_run_id"] = str(agent_run_id)
     try:
         transport_id = redis_client.xadd(EVENTS_STREAM, entry)
         logger.info(

@@ -15,9 +15,10 @@ Enforces:
   6. Immutable Audit log recording for EVERY tool call (allowed, denied, success, failure,
      timeout). Audit writes never fail silently: IDs are coerced and any residual failure
      is logged loudly and re-raised.
-  7. Allow-listed-but-unimplemented tools (mcp-observability, mcp-knowledge) raise a clear
-     ``ToolNotImplementedError`` (audited as ``not_implemented``) instead of an opaque
-     dispatch crash.
+  7. Read-through MCP servers (observability, knowledge) dispatch real tools. Only a
+     server that is genuinely not importable raises ``ToolNotImplementedError``
+     (audited as ``not_implemented``) instead of an opaque dispatch crash; unreachable
+     backends fail honestly and never synthesize data.
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ from db.runtime import allows_local_fallbacks, deployment_environment
 
 # Load the current in-process server adapters (ADR-001).
 _ROOT_DIR = Path(__file__).resolve().parents[3]
-for _server_dir in ["mcp-kubernetes", "mcp-aws", "mcp-github", "mcp-slack", "mcp-observability"]:
+for _server_dir in ["mcp-kubernetes", "mcp-aws", "mcp-github", "mcp-slack", "mcp-observability", "mcp-knowledge"]:
     _p = str(_ROOT_DIR / "packages" / "mcp-servers" / _server_dir)
     if _p not in sys.path:
         sys.path.insert(0, _p)
@@ -75,6 +76,12 @@ try:
     from observability_server import MCPObservabilityServer
 except ImportError:
     MCPObservabilityServer = None  # type: ignore
+
+try:
+    from knowledge_server import MCPKnowledgeServer, KnowledgeBackendUnavailable
+except ImportError:
+    MCPKnowledgeServer = None  # type: ignore
+    KnowledgeBackendUnavailable = None  # type: ignore
 
 logger = logging.getLogger(__name__)
 
@@ -150,9 +157,10 @@ class AuditWriteError(RuntimeError):
 
 
 class ToolNotImplementedError(NotImplementedError):
-    """Raised when a tool is allow-listed but its backing MCP server is not implemented
-    in this build (e.g. mcp-observability, mcp-knowledge). These tools appear in the
-    read-list for policy/allow-list completeness, but no server dispatches them yet.
+    """Raised when a tool is allow-listed but its backing MCP server cannot be
+    imported in this build (e.g. a distributed stub is unavailable). The
+    observability and knowledge servers are implemented read-through servers;
+    this error is reserved for a genuinely absent server.
 
     Surfacing a clear, typed error (instead of the previous opaque
     ``ValueError('No registered server for tool ...')``) lets callers and the audit log
@@ -186,6 +194,36 @@ def _coerce_uuid(value: Optional[Union[str, uuid.UUID]], field_name: str) -> Opt
             field_name, value, coerced,
         )
         return coerced
+
+
+def _knowledge_authoritative_tenant(db_session: Any, tenant_id: Any, incident_id: Any) -> Optional[str]:
+    """Resolve the tenant that must scope a knowledge read, or ``None`` if it
+    cannot be established authoritatively.
+
+    - When ``incident_id`` is present, the incident's persisted ``tenant_id``
+      is ground truth. If the lookup errors or finds no incident, ``None`` is
+      returned so the caller DENIES — the dispatch-time tenant is never used as
+      a fallback for an unresolved incident (that would allow a caller to read
+      another tenant's KB).
+    - When no ``incident_id`` is present, the dispatch-time ``tenant_id`` is
+      authoritative.
+    """
+    if incident_id:
+        if db_session is None:
+            return None
+        try:
+            import uuid as _uuid
+            from sqlalchemy import select as _select
+            from db.models import Incident as _Incident
+
+            iid = _uuid.UUID(str(incident_id))
+            incident = db_session.execute(_select(_Incident).where(_Incident.id == iid)).scalar_one_or_none()
+            if incident is None or not getattr(incident, "tenant_id", None):
+                return None
+            return str(incident.tenant_id)
+        except Exception:
+            return None
+    return str(tenant_id)
 
 
 class MCPGateway:
@@ -583,14 +621,44 @@ class MCPGateway:
                 # only a missing server maps to ToolNotImplementedError.
                 return self.observability_server.handle_tool_call(norm_tool, norm_params)
             elif norm_tool in ("search_similar_incidents", "search_runbooks"):
-                # mcp-knowledge tools are allow-listed for policy completeness but the
-                # backing RAG/vector server is not implemented in this build.
-                raise ToolNotImplementedError(
-                    f"Tool '{norm_tool}' is allow-listed but the mcp-knowledge server "
-                    f"is not implemented in this build (no RAG/vector backend wired).",
-                    tool_name=norm_tool,
-                    server="mcp-knowledge",
-                )
+                # mcp-knowledge: real read-through server backed by Qdrant. A
+                # missing/unreachable vector backend raises honestly (source
+                # unavailable); only a missing import maps to ToolNotImplementedError.
+                if MCPKnowledgeServer is None:
+                    raise ToolNotImplementedError(
+                        f"Tool '{norm_tool}' is allow-listed but the mcp-knowledge server "
+                        f"is not importable in this build.",
+                        tool_name=norm_tool,
+                        server="mcp-knowledge",
+                    )
+                # Tenant isolation: knowledge reads MUST be scoped to the
+                # authenticated tenant. Resolve the authoritative tenant from the
+                # incident (ground truth) or the dispatch context, then reject any
+                # caller-supplied tenant_id that does not match — an agent must
+                # not be able to read another tenant's vector KB.
+                auth_tenant = _knowledge_authoritative_tenant(db_session, tenant_id, incident_id)
+                if auth_tenant is None:
+                    # The incident's tenant cannot be verified (missing session,
+                    # lookup failure, or unknown incident). Deny — never fall
+                    # back to a caller-supplied tenant for the read.
+                    raise ToolBlockedError(
+                        "cannot resolve authoritative tenant for knowledge read "
+                        "(incident lookup unavailable or failed)",
+                        reason="tenant_unresolved",
+                    )
+                supplied_tenant = norm_params.get("tenant_id")
+                if supplied_tenant is not None and str(supplied_tenant) != auth_tenant:
+                    err_msg = (
+                        f"caller-supplied tenant_id {supplied_tenant!r} does not match "
+                        f"authenticated tenant {auth_tenant!r}"
+                    )
+                    raise ToolBlockedError(err_msg, reason="tenant_mismatch")
+                # Inject the authoritative tenant so the server can never read
+                # outside the caller's tenant.
+                norm_params["tenant_id"] = auth_tenant
+                if getattr(self, "knowledge_server", None) is None:
+                    self.knowledge_server = MCPKnowledgeServer()
+                return self.knowledge_server.handle_tool_call(norm_tool, norm_params)
             else:
                 raise ValueError(f"No registered server for tool '{norm_tool}'")
 
@@ -625,6 +693,23 @@ class MCPGateway:
                 result=None,
                 status="not_implemented",
                 error=str(nie),
+            )
+            raise
+
+        except ToolBlockedError as tbe:
+            # A tool blocked during dispatch (e.g. tenant mismatch) is a denial, not
+            # a failure. Record it once as blocked and re-raise — do not let the
+            # generic handler log a contradictory second "failed" entry.
+            self._record_audit_event(
+                db_session=db_session,
+                tenant_id=tenant_id,
+                incident_id=incident_id,
+                actor=agent_identity,
+                action=f"DENIED:{norm_tool}",
+                params=params,
+                result=None,
+                status="blocked",
+                error=str(tbe),
             )
             raise
 

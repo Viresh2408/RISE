@@ -768,3 +768,128 @@ def test_detect_loop_cycle_calls_drain_without_breaking(monkeypatch):
 
     asyncio.run(monitor_loop._run_detection_cycle())
     assert called["n"] == 1
+
+
+# ── 8. The GitHub file monitor cannot bypass a pending lifecycle row
+
+
+def test_github_monitor_cannot_resolve_incident_with_pending_lifecycle(monkeypatch):
+    """ADR-008 no-bypass: a static file-content fix match must never resolve an
+    incident whose verification lifecycle is pending — only fresh post-settle
+    telemetry measured by the lifecycle drain/reverify may resolve it."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from db.models import AuditEvent
+
+    from apps.api.src.services.github_monitor import (
+        FilePattern,
+        _embed_sig_in_description,
+        _make_source_sig,
+        _run_monitor_cycle,
+    )
+
+    # 1. Approve a project incident fix → pending lifecycle row (pre-settle).
+    _fake_pr_verify(monkeypatch)
+    _fake_commit(monkeypatch)
+    incident_id, _action = _seed_project_incident(with_lifecycle=False)
+    response = _approve(incident_id, _action)
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["verification_state"] == "pending_settlement"
+    with _Session() as db:
+        assert db.get(Incident, incident_id).status == "investigating"
+
+    # 2. Make the incident look managed by the monitor for a pattern whose file
+    #    now contains the fix.
+    sig = _make_source_sig("apps/api/src/deps/redis.py", "redis_no_pool")
+    with _Session() as db:
+        inc = db.get(Incident, incident_id)
+        inc.description = _embed_sig_in_description("monitor-managed", sig)
+        db.commit()
+
+    monkeypatch.setenv("GITHUB_TOKEN", "test-token")
+    # _run_monitor_cycle imports SessionLocal from db.session at call time;
+    # redirect the source module to the in-memory test session factory.
+    monkeypatch.setattr("db.session.SessionLocal", _Session)
+    monkeypatch.setattr(
+        "apps.api.src.services.github_monitor._get_or_create_monitor_tenant",
+        lambda db: _TENANT,
+    )
+
+    def _fake_fetch(file_path, **kwargs):
+        return SimpleNamespace(
+            content="pool = ConnectionPool(max_size=50)\n_REDIS_POOL = pool",
+            sha="abc123",
+        )
+
+    monkeypatch.setattr(
+        "apps.agents.src.nodes.github_file_fetcher.fetch_github_file_content",
+        _fake_fetch,
+    )
+
+    pattern = FilePattern(
+        pattern_id="redis_no_pool",
+        file_path="apps/api/src/deps/redis.py",
+        title="t",
+        description="d",
+        severity="SEV1",
+        affected_service="api-gateway",
+        detect=lambda c: False,
+        is_fixed=lambda c: "_REDIS_POOL" in c and "ConnectionPool" in c,
+    )
+    asyncio.run(_run_monitor_cycle([pattern]))
+
+    # 3. The monitor must NOT have resolved the incident.
+    with _Session() as db:
+        inc = db.get(Incident, incident_id)
+        assert (
+            inc.status == "investigating"
+        ), "monitor must not bypass pending lifecycle"
+        row = _row(db, incident_id)
+        assert row.lifecycle_state == "pending"
+        auto_resolved = (
+            db.execute(
+                select(AuditEvent).where(
+                    AuditEvent.incident_id == incident_id,
+                    AuditEvent.action == "incident.auto_resolved_by_monitor",
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert auto_resolved == []
+        ok, _event, _msg = models.verify_hash_chain(db, _TENANT)
+        assert ok
+
+    # 4. The lifecycle still owns resolution: post-settle fresh success resolves.
+    monkeypatch.setattr(
+        "apps.api.src.services.verification_lifecycle.verify_recovery_live",
+        _recovered_probe(
+            True, "live error signal 0.0 within threshold 1.0, post-settle"
+        ),
+    )
+    with _Session() as db:
+        row = _row(db, incident_id)
+        row.settle_deadline = datetime.now(timezone.utc) - timedelta(seconds=1)
+        db.commit()
+
+    from apps.api.src.services.verification_lifecycle import drain_due_verifications
+
+    with _Session() as db:
+        outcomes = asyncio.run(drain_due_verifications(db))
+        assert outcomes and outcomes[0]["outcome"] == "passed"
+        inc = db.get(Incident, incident_id)
+        assert inc.status == "resolved" and inc.resolved_at is not None
+        resolved_events = (
+            db.execute(
+                select(AuditEvent).where(
+                    AuditEvent.incident_id == incident_id,
+                    AuditEvent.action == "incident.verification_resolved",
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert len(resolved_events) == 1
+        ok, _event, _msg = models.verify_hash_chain(db, _TENANT)
+        assert ok

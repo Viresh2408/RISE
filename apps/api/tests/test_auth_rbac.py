@@ -292,10 +292,16 @@ class TestStartupGuard:
 class TestAuthConfigurationGuard:
     """main.py _validate_auth_configuration() must fail closed on a missing JWT secret (plan 0.3/0.5)."""
 
-    def _run_auth_guard(self, test_mode: str | None, secret: str | None) -> None:
+    def _run_auth_guard(
+        self,
+        test_mode: str | None,
+        secret: str | None,
+        jwks: str | None = None,
+    ) -> None:
         """Call _validate_auth_configuration directly with patched env variables."""
         old_test_mode = os.environ.get("RISE_TEST_MODE")
         old_secret    = os.environ.get("SUPABASE_JWT_SECRET")
+        old_jwks      = os.environ.get("SUPABASE_JWKS_URL")
         try:
             if test_mode is None:
                 os.environ.pop("RISE_TEST_MODE", None)
@@ -305,6 +311,10 @@ class TestAuthConfigurationGuard:
                 os.environ.pop("SUPABASE_JWT_SECRET", None)
             else:
                 os.environ["SUPABASE_JWT_SECRET"] = secret
+            if jwks is None:
+                os.environ.pop("SUPABASE_JWKS_URL", None)
+            else:
+                os.environ["SUPABASE_JWKS_URL"] = jwks
             import apps.api.src.main as main_mod
             main_mod._validate_auth_configuration()
         finally:
@@ -317,6 +327,10 @@ class TestAuthConfigurationGuard:
                 os.environ.pop("SUPABASE_JWT_SECRET", None)
             else:
                 os.environ["SUPABASE_JWT_SECRET"] = old_secret
+            if old_jwks is None:
+                os.environ.pop("SUPABASE_JWKS_URL", None)
+            else:
+                os.environ["SUPABASE_JWKS_URL"] = old_jwks
 
     def test_missing_secret_without_test_mode_raises(self):
         """No SUPABASE_JWT_SECRET and RISE_TEST_MODE off → refuse to start."""
@@ -335,6 +349,14 @@ class TestAuthConfigurationGuard:
     def test_secret_present_never_raises(self):
         """A configured secret satisfies the guard."""
         self._run_auth_guard(test_mode="0", secret="a-real-supabase-secret")  # must not raise
+
+    def test_jwks_url_only_never_raises(self):
+        """A configured JWKS URL satisfies the guard even without an HS256 secret."""
+        self._run_auth_guard(
+            test_mode="0",
+            secret=None,
+            jwks="https://example.supabase.co/auth/v1/.well-known/jwks.json",
+        )  # must not raise
 
 
 

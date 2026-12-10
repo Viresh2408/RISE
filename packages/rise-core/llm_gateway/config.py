@@ -17,6 +17,7 @@ Supports two loading modes:
 
     GEMINI_API_KEY=...
     OPENAI_API_KEY=...
+    ANTHROPIC_API_KEY=...
     OLLAMA_BASE_URL=http://localhost:11434   # enables Ollama as third provider
 
 Design note: ``max_repair_attempts`` is intentionally NOT a config field.
@@ -37,7 +38,7 @@ from pydantic import BaseModel, Field
 class ProviderConfig(BaseModel):
     """Config for a single provider in the failover chain."""
 
-    name: Literal["groq", "gemini", "openai", "ollama"]
+    name: Literal["groq", "gemini", "openai", "anthropic", "ollama"]
     model: str
     api_key: str | None = None
     base_url: str | None = None
@@ -55,6 +56,7 @@ class ProviderConfig(BaseModel):
 _DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"   # fast, free-tier Groq default
 _DEFAULT_GEMINI_MODEL = "gemini-2.0-flash"
 _DEFAULT_OPENAI_MODEL = "gpt-4o"
+_DEFAULT_ANTHROPIC_MODEL = "claude-3-5-sonnet-latest"
 _DEFAULT_OLLAMA_MODEL = "llama3"
 
 # Approximate public pricing (USD / token) as of mid-2025; update as needed.
@@ -65,6 +67,8 @@ _GEMINI_FLASH_INPUT_COST = 0.000_000_075   # $0.075 / 1M input tokens
 _GEMINI_FLASH_OUTPUT_COST = 0.000_000_300  # $0.300 / 1M output tokens
 _GPT4O_INPUT_COST = 0.000_002_500          # $2.500 / 1M input tokens
 _GPT4O_OUTPUT_COST = 0.000_010_000         # $10.00 / 1M output tokens
+_CLAUDE_SONNET_INPUT_COST = 0.000_003_000  # $3.000 / 1M input tokens
+_CLAUDE_SONNET_OUTPUT_COST = 0.000_015_000 # $15.00 / 1M output tokens
 
 
 class GatewayConfig(BaseModel):
@@ -139,6 +143,20 @@ class GatewayConfig(BaseModel):
                     timeout_seconds=float(os.environ.get("OPENAI_TIMEOUT", "30")),
                     cost_per_input_token=_GPT4O_INPUT_COST,
                     cost_per_output_token=_GPT4O_OUTPUT_COST,
+                )
+            )
+
+        anthropic_key = _clean_env("ANTHROPIC_API_KEY")
+        if anthropic_key:
+            providers.append(
+                ProviderConfig(
+                    name="anthropic",
+                    model=os.environ.get("ANTHROPIC_MODEL", _DEFAULT_ANTHROPIC_MODEL),
+                    api_key=anthropic_key,
+                    base_url=os.environ.get("ANTHROPIC_BASE_URL") or None,
+                    timeout_seconds=float(os.environ.get("ANTHROPIC_TIMEOUT", "30")),
+                    cost_per_input_token=_CLAUDE_SONNET_INPUT_COST,
+                    cost_per_output_token=_CLAUDE_SONNET_OUTPUT_COST,
                 )
             )
 

@@ -55,11 +55,11 @@ const INTEGRATION_CATALOG: Omit<IntegrationDTO, 'status' | 'connected_at'>[] = [
 function getIntegrationIcon(type: string) {
   // Spec requirement: Monochrome Lucide icons only (warm-grey-600) — never colored brand logos
   switch (type) {
-    case 'github': return <Github className="h-6 w-6 text-[#6B6560]" />;
-    case 'slack': return <MessageSquare className="h-6 w-6 text-[#6B6560]" />;
-    case 'cloudwatch': return <Cloud className="h-6 w-6 text-[#6B6560]" />;
-    case 'alertmanager': return <Bell className="h-6 w-6 text-[#6B6560]" />;
-    default: return <Activity className="h-6 w-6 text-[#6B6560]" />;
+    case 'github': return <Github className="h-6 w-6 text-[#475569]" />;
+    case 'slack': return <MessageSquare className="h-6 w-6 text-[#475569]" />;
+    case 'cloudwatch': return <Cloud className="h-6 w-6 text-[#475569]" />;
+    case 'alertmanager': return <Bell className="h-6 w-6 text-[#475569]" />;
+    default: return <Activity className="h-6 w-6 text-[#475569]" />;
   }
 }
 
@@ -169,18 +169,18 @@ function IntegrationsContent() {
       {/* Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className={tx('incidentTitle', 'text-[#FAF7F2] flex items-center gap-3')}>
-            <Plug className="w-7 h-7 text-[#8B5CF6]" />
+          <h1 className={tx('incidentTitle', 'text-[#0F172A] flex items-center gap-3')}>
+            <Plug className="w-7 h-7 text-[#155EEF]" />
             <span>Infrastructure &amp; SaaS Integrations</span>
           </h1>
-          <p className={tx('cardMeta', 'text-[#6B6560] mt-1 font-mono')}>
+          <p className={tx('cardMeta', 'text-[#475569] mt-1 font-mono')}>
             OAuth app connections, webhook stream receivers, and cloud tool credentials
           </p>
         </div>
 
         <button
           onClick={fetchIntegrations}
-          className="inline-flex items-center gap-2 rounded-lg border border-[#E8E2D9]/15 bg-[#151121] px-4 py-2 text-xs font-semibold text-[#E8E2D9] hover:bg-[#E8E2D9]/10 transition-colors self-start sm:self-center"
+          className="inline-flex items-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#475569] hover:bg-[#E2E8F0] transition-colors self-start sm:self-center"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           <span>Refresh</span>
@@ -188,14 +188,14 @@ function IntegrationsContent() {
       </div>
 
       {error && (
-        <div className="flex items-center gap-3 rounded-xl border border-[#EF4444]/30 bg-[#EF4444]/10 p-4 text-[#EF4444] text-xs font-mono">
+        <div className="flex items-center gap-3 rounded-xl border border-[#B42318] bg-[#FEE4E2] p-4 text-[#B42318] text-xs font-mono">
           <AlertTriangle className="w-5 h-5 flex-shrink-0" />
           <span>Failed to load integrations — {error}</span>
         </div>
       )}
 
       {successMsg && (
-        <div className="flex items-center gap-3 rounded-xl border border-[#22C55E]/30 bg-[#22C55E]/10 p-4 text-[#22C55E] text-xs font-mono">
+        <div className="flex items-center gap-3 rounded-xl border border-[#15803D] bg-[#DCFCE7] p-4 text-[#15803D] text-xs font-mono">
           <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
           <span>{successMsg}</span>
         </div>
@@ -216,27 +216,27 @@ function IntegrationsContent() {
                 key={cat.type}
                 data-testid="integration-card"
                 className={`rounded-xl border ${
-                  isConnected ? 'border-[#8B5CF6]/30 bg-[#151121]' : 'border-[#E8E2D9]/15 bg-[#151121]'
-                } p-6 shadow-md hover:border-[#8B5CF6]/40 transition-all duration-200 flex flex-col justify-between space-y-6`}
+                  isConnected ? 'border-[#155EEF] bg-white' : 'border-[#CBD5E1] bg-white'
+                } p-6 shadow-md hover:border-[#155EEF] transition-all duration-200 flex flex-col justify-between space-y-6`}
               >
                 <div className="space-y-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <div className={`flex h-12 w-12 items-center justify-center rounded-xl border ${
-                        isConnected ? 'border-[#8B5CF6]/40 bg-[#8B5CF6]/10' : 'border-[#E8E2D9]/15 bg-[#0E0B14]'
+                        isConnected ? 'border-[#155EEF] bg-[#E8F0FE]' : 'border-[#CBD5E1] bg-[#F8FAFC]'
                       }`}>
                         {getIntegrationIcon(cat.type)}
                       </div>
                       <div>
-                        <h3 className={tx('cardTitle', 'text-[#FAF7F2]')}>{cat.name}</h3>
+                        <h3 className={tx('cardTitle', 'text-[#0F172A]')}>{cat.name}</h3>
                         <div className="flex items-center gap-2 mt-0.5">
-                          <span className={`h-2 w-2 rounded-full ${isConnected ? 'bg-[#22C55E] shadow-[0_0_6px_#22C55E]' : 'bg-[#6B6560]'}`} />
-                          <span className={tx('badge', isConnected ? 'text-[#22C55E]' : 'text-[#6B6560]')}>
+                          <span className={`h-2 w-2 rounded-full ${isConnected ? 'bg-[#15803D] shadow-[0_0_6px_#15803D]' : 'bg-[#475569]'}`} />
+                          <span className={tx('badge', isConnected ? 'text-[#15803D]' : 'text-[#475569]')}>
                             {isConnected ? 'CONNECTED' : 'NOT CONNECTED'}
                           </span>
                         </div>
                         {isConnected && connectedAt && (
-                          <p className="text-[10px] text-[#6B6560] mt-0.5 font-mono">
+                          <p className="text-[10px] text-[#475569] mt-0.5 font-mono">
                             Since {new Date(connectedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                           </p>
                         )}
@@ -244,15 +244,15 @@ function IntegrationsContent() {
                     </div>
                   </div>
 
-                  <p className={tx('cardSummary', 'text-[#6B6560]')}>{cat.description}</p>
+                  <p className={tx('cardSummary', 'text-[#475569]')}>{cat.description}</p>
                 </div>
 
                 {/* Actions */}
-                <div className="pt-4 border-t border-[#E8E2D9]/10 flex items-center justify-end gap-3">
+                <div className="pt-4 border-t border-[#E2E8F0] flex items-center justify-end gap-3">
                   {isConnected ? (
                     <button
                       onClick={() => { setDisconnectError(null); setDisconnectTarget({ type: cat.type, name: cat.name }); }}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 px-4 py-2 text-xs font-semibold text-[#EF4444] hover:bg-[#EF4444]/20 transition-colors"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#B42318] bg-[#FEE4E2] px-4 py-2 text-xs font-semibold text-[#B42318] hover:bg-[#FEE4E2] transition-colors"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       <span>Disconnect</span>
@@ -261,7 +261,7 @@ function IntegrationsContent() {
                     <button
                       onClick={() => openConnectModal(cat.type, cat.name)}
                       disabled={connectingType === cat.type}
-                      className="inline-flex items-center gap-2 rounded-lg bg-[#8B5CF6] px-5 py-2 text-xs font-semibold text-[#FAF7F2] hover:bg-[#7C3AED] disabled:opacity-50 transition-colors shadow-md"
+                      className="inline-flex items-center gap-2 rounded-lg bg-[#155EEF] px-5 py-2 text-xs font-semibold text-white hover:bg-[#7C3AED] disabled:opacity-50 transition-colors shadow-md"
                     >
                       {connectingType === cat.type ? (
                         <><RefreshCw className="h-3.5 w-3.5 animate-spin" /><span>Connecting...</span></>
@@ -280,31 +280,31 @@ function IntegrationsContent() {
       {/* ── Connect Credential Modal ─────────────────────────────────────── */}
       {connectTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-lg rounded-xl border border-[#8B5CF6]/30 bg-[#151121] p-6 shadow-2xl space-y-5">
-            <div className="flex items-center justify-between border-b border-[#E8E2D9]/10 pb-4">
+          <div className="w-full max-w-lg rounded-xl border border-[#155EEF] bg-white p-6 shadow-2xl space-y-5">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-4">
               <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#8B5CF6]/40 bg-[#8B5CF6]/10">
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#155EEF] bg-[#E8F0FE]">
                   {getIntegrationIcon(connectTarget.type)}
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold text-[#FAF7F2]">Connect {connectTarget.name}</h3>
-                  <p className="text-[10px] text-[#6B6560] font-mono mt-0.5">Backend-initiated authorization flow</p>
+                  <h3 className="text-sm font-semibold text-[#0F172A]">Connect {connectTarget.name}</h3>
+                  <p className="text-[10px] text-[#475569] font-mono mt-0.5">Backend-initiated authorization flow</p>
                 </div>
               </div>
-              <button onClick={() => { setConnectError(null); setConnectTarget(null); }} className="text-[#6B6560] hover:text-[#FAF7F2] transition-colors">
+              <button onClick={() => { setConnectError(null); setConnectTarget(null); }} className="text-[#475569] hover:text-[#0F172A] transition-colors">
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             <div className="space-y-4">
-              <p className={tx('cardSummary', 'text-[#E8E2D9]')}>
+              <p className={tx('cardSummary', 'text-[#475569]')}>
                 Connecting starts an authorization flow handled by the RISE backend.
                 You will be redirected to {connectTarget.name} to grant access — RISE
                 does not collect or store provider credentials on this screen.
               </p>
-              <div className="flex items-start gap-2 rounded-lg border border-[#8B5CF6]/20 bg-[#8B5CF6]/5 p-3">
-                <ExternalLink className="h-4 w-4 text-[#8B5CF6] flex-shrink-0 mt-0.5" />
-                <p className="text-[11px] text-[#6B6560] font-mono leading-relaxed">
+              <div className="flex items-start gap-2 rounded-lg border border-[#CBD5E1] bg-[#155EEF]/5 p-3">
+                <ExternalLink className="h-4 w-4 text-[#155EEF] flex-shrink-0 mt-0.5" />
+                <p className="text-[11px] text-[#475569] font-mono leading-relaxed">
                   On continue, the backend returns a provider authorization URL and
                   your browser is handed off to complete the grant. The integration is
                   not marked connected until you finish authorization and return.
@@ -312,25 +312,25 @@ function IntegrationsContent() {
               </div>
 
               {connectError && (
-                <div className="flex items-start gap-2 rounded-lg border border-[#EF4444]/30 bg-[#EF4444]/10 p-3 text-xs font-mono text-[#EF4444]">
+                <div className="flex items-start gap-2 rounded-lg border border-[#B42318] bg-[#FEE4E2] p-3 text-xs font-mono text-[#B42318]">
                   <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                   <span>{connectError}</span>
                 </div>
               )}
             </div>
 
-            <div className="flex justify-end gap-3 pt-4 border-t border-[#E8E2D9]/10">
+            <div className="flex justify-end gap-3 pt-4 border-t border-[#E2E8F0]">
               <button
                 type="button"
                 onClick={() => { setConnectError(null); setConnectTarget(null); }}
-                className="rounded-lg border border-[#E8E2D9]/15 px-4 py-2 text-xs font-semibold text-[#E8E2D9] hover:bg-[#E8E2D9]/5 transition-colors"
+                className="rounded-lg border border-[#CBD5E1] px-4 py-2 text-xs font-semibold text-[#475569] hover:bg-[#F1F5F9] transition-colors"
               >
                 Cancel
               </button>
               <button
                 onClick={handleConfirmConnect}
                 disabled={!!connectingType}
-                className="rounded-lg bg-[#8B5CF6] px-5 py-2 text-xs font-semibold text-[#FAF7F2] hover:bg-[#7C3AED] disabled:opacity-50 transition-colors inline-flex items-center gap-2"
+                className="rounded-lg bg-[#155EEF] px-5 py-2 text-xs font-semibold text-white hover:bg-[#7C3AED] disabled:opacity-50 transition-colors inline-flex items-center gap-2"
               >
                 {connectingType ? (
                   <><RefreshCw className="h-3.5 w-3.5 animate-spin" /><span>Starting...</span></>
@@ -346,37 +346,37 @@ function IntegrationsContent() {
       {/* ── Disconnect Confirm Modal ─────────────────────────────────────── */}
       {disconnectTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-xl border border-[#E8E2D9]/20 bg-[#151121] p-6 shadow-2xl space-y-6">
-            <div className="flex items-center justify-between border-b border-[#E8E2D9]/10 pb-4">
-              <h3 className="text-sm font-semibold text-[#FAF7F2]">Disconnect {disconnectTarget.name}?</h3>
-              <button onClick={() => { setDisconnectError(null); setDisconnectTarget(null); }} className="text-[#6B6560] hover:text-[#FAF7F2] transition-colors">
+          <div className="w-full max-w-md rounded-xl border border-[#CBD5E1] bg-white p-6 shadow-2xl space-y-6">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-4">
+              <h3 className="text-sm font-semibold text-[#0F172A]">Disconnect {disconnectTarget.name}?</h3>
+              <button onClick={() => { setDisconnectError(null); setDisconnectTarget(null); }} className="text-[#475569] hover:text-[#0F172A] transition-colors">
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <p className={tx('cardSummary', 'text-[#E8E2D9]')}>
+            <p className={tx('cardSummary', 'text-[#475569]')}>
               This will revoke RISE&apos;s API access to {disconnectTarget.name}. Active incident investigations using this connector will lose live context.
             </p>
 
             {disconnectError && (
-              <div className="flex items-start gap-2 rounded-lg border border-[#EF4444]/30 bg-[#EF4444]/10 p-3 text-xs font-mono text-[#EF4444]">
+              <div className="flex items-start gap-2 rounded-lg border border-[#B42318] bg-[#FEE4E2] p-3 text-xs font-mono text-[#B42318]">
                 <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                 <span>{disconnectError}</span>
               </div>
             )}
 
-            <div className="flex justify-end gap-3 pt-4 border-t border-[#E8E2D9]/10">
+            <div className="flex justify-end gap-3 pt-4 border-t border-[#E2E8F0]">
               <button
                 type="button"
                 onClick={() => { setDisconnectError(null); setDisconnectTarget(null); }}
-                className="rounded-lg border border-[#E8E2D9]/15 px-4 py-2 text-xs font-semibold text-[#E8E2D9] hover:bg-[#E8E2D9]/5 transition-colors"
+                className="rounded-lg border border-[#CBD5E1] px-4 py-2 text-xs font-semibold text-[#475569] hover:bg-[#F1F5F9] transition-colors"
               >
                 Cancel
               </button>
               <button
                 onClick={handleConfirmDisconnect}
                 disabled={disconnecting}
-                className="rounded-lg bg-[#EF4444] px-5 py-2 text-xs font-semibold text-[#FAF7F2] hover:bg-[#EF4444]/90 disabled:opacity-50 transition-colors"
+                className="rounded-lg bg-[#B42318] px-5 py-2 text-xs font-semibold text-white hover:bg-[#912018] disabled:opacity-50 transition-colors"
               >
                 {disconnecting ? 'Disconnecting...' : 'Confirm Disconnect'}
               </button>
@@ -390,7 +390,7 @@ function IntegrationsContent() {
 
 export default function IntegrationsPage() {
   return (
-    <div className="min-h-screen bg-[#0E0B14] text-[#FAF7F2]">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
       <Navbar />
       <AdminGate>
         <IntegrationsContent />

@@ -34,11 +34,12 @@ jobs:
           echo "Deploying RISE release to production with 10% canary traffic allocation..."
           helm upgrade --install rise infra/k8s/helm -f infra/k8s/helm/values-prod.yaml --set canary.weight=10
 
-      - name: Automated 30-Minute Canary Health Check Gate
+      - name: Canary Health Check Gate (manual — no automated measurement wired)
         run: |
-          echo "Monitoring canary metrics for 30 minutes (latency p95, error rate, queue depth)..."
-          # Automated evaluation gate
-          python -c "print('Canary health check window completed cleanly. Zero elevated error rates detected.')"
+          echo "No automated canary measurement (latency p95, error rate, queue depth) is"
+          echo "wired into this workflow yet. This step does NOT assert canary health."
+          echo "Promotion below is gated by the 'production' environment's required"
+          echo "reviewers and an operator's canary review — not by a fabricated metric."
 
       - name: Promote Canary to Full Rollout
         if: success()

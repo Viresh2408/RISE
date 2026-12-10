@@ -45,6 +45,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from apps.api.src.deps.db import get_db
@@ -69,7 +70,13 @@ from apps.api.src.services.ingestion.tenant_resolver import (
     resolve_tenant_from_integration,
     tenant_has_projects,
 )
-from db.models import Incident, IncidentEvent, create_audit_event
+from db.models import (
+    Incident,
+    IncidentEvent,
+    RemediationAction,
+    User,
+    create_audit_event,
+)
 from db.runtime import allows_local_fallbacks
 
 logger = logging.getLogger(__name__)
@@ -433,6 +440,162 @@ async def github_webhook(
     )
 
 
+def _slack_identity_value(payload: Dict[str, Any], container: str, direct: str) -> str:
+    """Read a Slack identity from the nested or flat payload shape."""
+    body = payload.get(container)
+    if isinstance(body, dict):
+        value = body.get("id")
+        if value:
+            return str(value)
+    value = payload.get(direct)
+    return str(value) if value else ""
+
+
+def _resolve_slack_actor(
+    db: Session, payload: Dict[str, Any]
+) -> Optional[tuple[str, str, Any, User]]:
+    """Map a Slack (team, user) pair to a RISE tenant + User row.
+
+    Returns ``None`` when any link is missing — a Slack identity that has not
+    been provisioned must never be implicitly mapped to a tenant or actor.
+    """
+    team_id = _slack_identity_value(payload, "team", "team_id")
+    slack_user_id = _slack_identity_value(payload, "user", "user_id")
+    if not team_id or not slack_user_id:
+        return None
+    tenant_id = resolve_tenant_from_integration(db, "slack", team_id)
+    if tenant_id is None:
+        return None
+    user = db.execute(
+        select(User).where(
+            User.tenant_id == tenant_id,
+            User.slack_team_id == team_id,
+            User.slack_user_id == slack_user_id,
+        )
+    ).scalar_one_or_none()
+    if user is None:
+        return None
+    return team_id, slack_user_id, tenant_id, user
+
+
+def _resolve_slack_action(
+    db: Session, tenant_id: Any, incident_id: str, action_id_value: str
+) -> Optional[RemediationAction]:
+    """Resolve the persisted action a Slack button refers to, tenant-scoped."""
+    if action_id_value:
+        from apps.api.src.routers import actions as actions_router
+
+        return actions_router._load_action(
+            db, action_id_value, tenant_id=tenant_id, incident_id=incident_id
+        )
+    try:
+        incident_uuid = uuid.UUID(incident_id)
+    except (ValueError, TypeError):
+        return None
+    return db.execute(
+        select(RemediationAction)
+        .where(
+            RemediationAction.tenant_id == tenant_id,
+            RemediationAction.incident_id == incident_uuid,
+            RemediationAction.status == "pending_approval",
+        )
+        .order_by(RemediationAction.created_at.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+
+
+async def _delegate_slack_decision(
+    *,
+    db: Session,
+    redis_client: Any,
+    payload: Dict[str, Any],
+    decision: str,
+    incident_id: str,
+    action_id_value: str,
+    plan_hash: str,
+) -> Optional[Any]:
+    """Delegate a bound Slack decision to the persisted Approval path (ADR-005).
+
+    Returns ``None`` when the Slack identity or target action cannot be bound;
+    callers decide whether that is a hard failure (deployed) or a local fallback.
+    Raises 403 when the actor is bound but lacks the approver role.
+    """
+    binding = _resolve_slack_actor(db, payload)
+    if binding is None:
+        return None
+    team_id, slack_user_id, tenant_id, user = binding
+
+    from apps.api.src.deps.auth import ROLE_HIERARCHY, UserContext
+
+    if user.role not in ROLE_HIERARCHY.get("approver", set()):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "FORBIDDEN",
+                "message": f"Slack actor '{slack_user_id}' lacks the approver role",
+                "details": {},
+            },
+        )
+
+    action = _resolve_slack_action(db, tenant_id, incident_id, action_id_value)
+    if action is None:
+        return None
+
+    from apps.api.src.routers import actions as actions_router
+    from mcp_client.hash import compute_action_plan_hash
+    from schemas.api import ActionApproveRequest, ActionRejectRequest
+
+    if decision == "approve":
+        # Verify the button's anchor still matches the persisted plan before
+        # delegating. The canonical hash the approval API recomputes for the
+        # GitHub plan is internal, so we bind to the recorded action plan here and
+        # let the approval API create the persisted Approval anchor.
+        try:
+            from apps.agents.src.nodes.execution import coerce_action_plan
+
+            current_plan_hash = compute_action_plan_hash(
+                coerce_action_plan(action.action_plan)
+            )
+        except Exception as exc:
+            logger.error(
+                "Slack approval binding failed to hash action %s: %s", action.id, exc
+            )
+            return None
+        if plan_hash != current_plan_hash:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "ACTION_PLAN_CHANGED",
+                    "message": "The plan has changed since this approval card was rendered",
+                    "details": {},
+                },
+            )
+
+    user_ctx = UserContext(
+        user_id=str(user.id), roles=[user.role], tenant_id=str(tenant_id)
+    )
+    idempotency_key = f"slack:{team_id}:{slack_user_id}:{action.id}:{decision}"
+
+    if decision == "approve":
+        return await actions_router.approve_action(
+            incident_id=incident_id,
+            action_id=str(action.id),
+            req=ActionApproveRequest(plan_hash=None),
+            idempotency_key=idempotency_key,
+            user=user_ctx,
+            db=db,
+            redis_client=redis_client,
+        )
+    return await actions_router.reject_action(
+        incident_id=incident_id,
+        action_id=str(action.id),
+        req=ActionRejectRequest(reason=f"Rejected via Slack by {slack_user_id}"),
+        idempotency_key=idempotency_key,
+        user=user_ctx,
+        db=db,
+    )
+
+
 @router.post("/slack")
 async def slack_webhook(
     request: Request,
@@ -485,23 +648,41 @@ async def slack_webhook(
                 target_id = parts[1]
                 incident = None
 
-                # Search by UUID or title substring
-                try:
-                    target_uuid = uuid.UUID(target_id)
-                    incident = (
-                        db.query(Incident).filter(Incident.id == target_uuid).first()
-                    )
-                except Exception:
-                    from sqlalchemy import String
+                # Tenant-scope via the Slack team binding. A slash command from an
+                # unprovisioned workspace must never be able to read another
+                # tenant's incident by id or title substring.
+                slack_payload = form_data or parsed_body or {}
+                team_id = _slack_identity_value(slack_payload, "team", "team_id")
+                tenant_id = (
+                    resolve_tenant_from_integration(db, "slack", team_id)
+                    if team_id
+                    else None
+                )
 
-                    incident = (
-                        db.query(Incident)
-                        .filter(
-                            (Incident.title.ilike(f"%{target_id}%"))
-                            | (Incident.id.cast(String).ilike(f"%{target_id}%"))
+                if tenant_id is not None:
+                    # Search by UUID or title substring, always within tenant.
+                    try:
+                        target_uuid = uuid.UUID(target_id)
+                        incident = (
+                            db.query(Incident)
+                            .filter(
+                                Incident.tenant_id == tenant_id,
+                                Incident.id == target_uuid,
+                            )
+                            .first()
                         )
-                        .first()
-                    )
+                    except Exception:
+                        from sqlalchemy import String
+
+                        incident = (
+                            db.query(Incident)
+                            .filter(
+                                Incident.tenant_id == tenant_id,
+                                (Incident.title.ilike(f"%{target_id}%"))
+                                | (Incident.id.cast(String).ilike(f"%{target_id}%")),
+                            )
+                            .first()
+                        )
 
                 if incident:
                     status_response = {
@@ -578,32 +759,78 @@ async def slack_webhook(
 
         act_type = ""
         target_incident_id = ""
+        bound_action_id = ""
+        bound_plan_hash = ""
 
-        if ":" in val:
-            parts = val.split(":", 1)
+        # Cards rendered by the approval flow embed the exact anchor:
+        #   {decision}:{incident}:{action_id}:{plan_hash}
+        # Legacy cards carry only {decision}:{incident} and are only actionable
+        # where local fallbacks are permitted.
+        parts = val.split(":")
+        if len(parts) >= 4:
             act_type = parts[0]
             target_incident_id = parts[1]
+            bound_action_id = parts[2]
+            bound_plan_hash = ":".join(parts[3:])
+        elif ":" in val:
+            act_type, target_incident_id = val.split(":", 1)
         elif action_id.endswith("_action"):
             act_type = action_id.replace("_action", "")
             target_incident_id = val
-
-        if not allows_local_fallbacks() and (
-            act_type in {"approve", "reject", "modify"}
-            or action_id in {"approve_action", "reject_action", "modify_action"}
-        ):
-            raise HTTPException(
-                409,
-                detail={
-                    "code": "CHATOPS_APPROVAL_UNAVAILABLE",
-                    "message": "Slack actor/action/plan binding is not configured; use the persisted approval API",
-                    "details": {},
-                },
-            )
 
         if not target_incident_id:
             target_incident_id = "inc-slack-001"
 
         act_id = f"act-{target_incident_id}"
+
+        is_approve = act_type == "approve" or action_id == "approve_action"
+        is_reject = act_type == "reject" or action_id == "reject_action"
+        is_modify = act_type == "modify" or action_id == "modify_action"
+        requires_binding = is_approve or is_reject or is_modify
+
+        chatops_unavailable = HTTPException(
+            409,
+            detail={
+                "code": "CHATOPS_APPROVAL_UNAVAILABLE",
+                "message": "Slack actor/action/plan binding is not configured; use the persisted approval API",
+                "details": {},
+            },
+        )
+
+        # Deployed decisions must delegate to the persisted Approval path with a
+        # provisioned actor and an exact plan anchor. Any missing link is a hard
+        # failure — never an implicit tenant/actor mapping.
+        if requires_binding and not allows_local_fallbacks():
+            if is_modify or not bound_action_id or not bound_plan_hash:
+                raise chatops_unavailable
+            delegated = await _delegate_slack_decision(
+                db=db,
+                redis_client=redis_client,
+                payload=parsed_body or {},
+                decision="approve" if is_approve else "reject",
+                incident_id=target_incident_id,
+                action_id_value=bound_action_id,
+                plan_hash=bound_plan_hash,
+            )
+            if delegated is None:
+                raise chatops_unavailable
+            return delegated
+
+        # Local environments may still exercise the persisted path when a card
+        # was rendered with a full anchor; otherwise the local facade below keeps
+        # the single-use demo behaviour.
+        if (is_approve or is_reject) and bound_action_id and bound_plan_hash:
+            delegated = await _delegate_slack_decision(
+                db=db,
+                redis_client=redis_client,
+                payload=parsed_body or {},
+                decision="approve" if is_approve else "reject",
+                incident_id=target_incident_id,
+                action_id_value=bound_action_id,
+                plan_hash=bound_plan_hash,
+            )
+            if delegated is not None:
+                return delegated
 
         from apps.api.src.services.approval_lock import (
             acquire_single_use_approval_lock,
@@ -612,7 +839,7 @@ async def slack_webhook(
             release_single_use_approval_lock,
         )
 
-        if act_type == "approve" or action_id == "approve_action":
+        if is_approve:
             if is_approval_decided(act_id, redis_client):
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,

@@ -28,14 +28,14 @@ import {
 function getRiskTierStyle(tier: RiskTier) {
   switch (tier) {
     case 'critical':
-      return { border: 'border-l-[#EF4444]', badge: 'bg-[#EF4444]/15 text-[#EF4444] border-[#EF4444]/30' };
+      return { border: 'border-l-[#B42318]', badge: 'bg-[#FEE4E2] text-[#B42318] border-[#B42318]' };
     case 'high':
       return { border: 'border-l-[#F97316]', badge: 'bg-[#F97316]/15 text-[#F97316] border-[#F97316]/30' };
     case 'medium':
-      return { border: 'border-l-[#F59E0B]', badge: 'bg-[#F59E0B]/15 text-[#F59E0B] border-[#F59E0B]/30' };
+      return { border: 'border-l-[#B45309]', badge: 'bg-[#FEF3C7] text-[#B45309] border-[#B45309]/30' };
     case 'low':
     default:
-      return { border: 'border-l-[#22C55E]', badge: 'bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/30' };
+      return { border: 'border-l-[#15803D]', badge: 'bg-[#DCFCE7] text-[#15803D] border-[#15803D]' };
   }
 }
 
@@ -122,11 +122,11 @@ function PoliciesContent() {
       {/* Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className={tx('incidentTitle', 'text-[#FAF7F2] flex items-center gap-3')}>
-            <Lock className="w-7 h-7 text-[#8B5CF6]" />
+          <h1 className={tx('incidentTitle', 'text-[#0F172A] flex items-center gap-3')}>
+            <Lock className="w-7 h-7 text-[#155EEF]" />
             <span>OPA Risk & Approval Policies</span>
           </h1>
-          <p className={tx('cardMeta', 'text-[#6B6560] mt-1 font-mono')}>
+          <p className={tx('cardMeta', 'text-[#475569] mt-1 font-mono')}>
             Deterministic action gating, environment scoping, and approval rule matrices
           </p>
         </div>
@@ -134,7 +134,7 @@ function PoliciesContent() {
         <div className="flex items-center gap-3">
           <button
             onClick={fetchPolicies}
-            className="inline-flex items-center gap-2 rounded-lg border border-[#E8E2D9]/15 bg-[#151121] px-4 py-2 text-xs font-semibold text-[#E8E2D9] hover:bg-[#E8E2D9]/10 transition-colors"
+            className="inline-flex items-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#475569] hover:bg-[#E2E8F0] transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
@@ -145,7 +145,7 @@ function PoliciesContent() {
               setCreateError(null);
               setShowCreateModal(true);
             }}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#8B5CF6] px-4 py-2 text-xs font-semibold text-[#FAF7F2] hover:bg-[#8B5CF6]/90 transition-colors shadow-md"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#155EEF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1047C7] transition-colors shadow-md"
           >
             <Plus className="w-4 h-4" />
             <span>New Risk Policy</span>
@@ -154,7 +154,7 @@ function PoliciesContent() {
       </div>
 
       {error && (
-        <div className="flex items-center gap-3 rounded-xl border border-[#EF4444]/30 bg-[#EF4444]/10 p-4 text-[#EF4444] text-xs font-mono">
+        <div className="flex items-center gap-3 rounded-xl border border-[#B42318] bg-[#FEE4E2] p-4 text-[#B42318] text-xs font-mono">
           <AlertTriangle className="w-5 h-5 flex-shrink-0" />
           <span>Failed to load policies — {error}</span>
         </div>
@@ -189,41 +189,41 @@ function PoliciesContent() {
               <div
                 key={pol.id}
                 data-testid="policy-card"
-                className={`rounded-xl border border-[#E8E2D9]/15 bg-[#151121] p-6 border-l-[4px] ${style.border} space-y-4 shadow-md hover:border-[#8B5CF6]/40 transition-all duration-200`}
+                className={`rounded-xl border border-[#CBD5E1] bg-white p-6 border-l-[4px] ${style.border} space-y-4 shadow-md hover:border-[#155EEF] transition-all duration-200`}
               >
                 {/* Top Row */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3 flex-wrap">
-                    <h3 className={tx('cardTitle', 'text-[#FAF7F2]')}>{polName}</h3>
+                    <h3 className={tx('cardTitle', 'text-[#0F172A]')}>{polName}</h3>
                     <span className={`px-2.5 py-0.5 rounded text-xs font-mono font-bold uppercase border ${style.badge}`}>
                       {pol.risk_tier} Risk
                     </span>
                     <span
                       className={`px-2.5 py-0.5 rounded text-xs font-mono font-semibold ${
                         pol.requires_approval
-                          ? 'bg-[#F59E0B]/15 text-[#F59E0B] border border-[#F59E0B]/30'
-                          : 'bg-[#22C55E]/15 text-[#22C55E] border border-[#22C55E]/30'
+                          ? 'bg-[#FEF3C7] text-[#B45309] border border-[#B45309]/30'
+                          : 'bg-[#DCFCE7] text-[#15803D] border border-[#15803D]'
                       }`}
                     >
                       {pol.requires_approval ? 'Requires Approval' : 'Auto-Safe'}
                     </span>
                   </div>
 
-                  <span className={tx('cardMeta', 'text-[#6B6560] font-mono')}>
+                  <span className={tx('cardMeta', 'text-[#475569] font-mono')}>
                     v{pol.version} Active
                   </span>
                 </div>
 
-                <p className={tx('cardSummary', 'text-[#6B6560]')}>{polDesc}</p>
+                <p className={tx('cardSummary', 'text-[#475569]')}>{polDesc}</p>
 
                 {/* Action types chips */}
                 {actionTypes.length > 0 && (
                   <div className="flex items-center gap-2 flex-wrap pt-1">
-                    <span className={tx('cardMeta', 'text-[#6B6560]')}>Actions:</span>
+                    <span className={tx('cardMeta', 'text-[#475569]')}>Actions:</span>
                     {actionTypes.map((action, i) => (
                       <span
                         key={i}
-                        className="rounded border border-[#8B5CF6]/30 bg-[#8B5CF6]/10 px-2 py-0.5 text-xs font-mono text-[#8B5CF6]"
+                        className="rounded border border-[#155EEF] bg-[#E8F0FE] px-2 py-0.5 text-xs font-mono text-[#155EEF]"
                       >
                         {action}
                       </span>
@@ -236,19 +236,19 @@ function PoliciesContent() {
                     honestly state that rather than re-presenting the current
                     description as an "archived" one. */}
                 {pol.version > 1 && (
-                  <div className="pt-2 border-t border-[#E8E2D9]/10">
+                  <div className="pt-2 border-t border-[#E2E8F0]">
                     <button
                       onClick={() =>
                         setExpandedHistory((prev) => ({ ...prev, [pol.id]: !prev[pol.id] }))
                       }
-                      className="inline-flex items-center gap-2 text-xs font-mono text-[#6B6560] hover:text-[#FAF7F2] transition-colors"
+                      className="inline-flex items-center gap-2 text-xs font-mono text-[#475569] hover:text-[#0F172A] transition-colors"
                     >
                       {isHistoryOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                       <span>Version history</span>
                     </button>
 
                     {isHistoryOpen && (
-                      <div className="mt-3 p-3 rounded-lg border border-[#E8E2D9]/10 bg-[#0E0B14]/60 text-xs font-mono text-[#6B6560]">
+                      <div className="mt-3 p-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC]/60 text-xs font-mono text-[#475569]">
                         This policy is at v{pol.version} ({pol.version - 1} prior{' '}
                         {pol.version - 1 === 1 ? 'revision' : 'revisions'}). Prior
                         version contents are not returned by the policy API and
@@ -266,47 +266,47 @@ function PoliciesContent() {
       {/* New Policy Modal */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border border-[#E8E2D9]/20 bg-[#151121] p-6 shadow-2xl space-y-6">
-            <div className="flex items-center justify-between border-b border-[#E8E2D9]/10 pb-4">
-              <h3 className={tx('sectionHeader', 'text-[#FAF7F2] normal-case text-lg font-semibold')}>
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border border-[#CBD5E1] bg-white p-6 shadow-2xl space-y-6">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-4">
+              <h3 className={tx('sectionHeader', 'text-[#0F172A] normal-case text-lg font-semibold')}>
                 Define New Risk Policy Rule
               </h3>
-              <button onClick={() => { setShowCreateModal(false); setCreateError(null); }} className="text-[#6B6560] hover:text-[#FAF7F2]">
+              <button onClick={() => { setShowCreateModal(false); setCreateError(null); }} className="text-[#475569] hover:text-[#0F172A]">
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             <form onSubmit={handleCreateSubmit} className="space-y-4">
               <div className="space-y-1.5">
-                <label className={tx('formLabel', 'text-[#6B6560]')}>Policy Name</label>
+                <label className={tx('formLabel', 'text-[#475569]')}>Policy Name</label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Critical Deployment Restart Rule"
-                  className="w-full rounded-lg border border-[#E8E2D9]/15 bg-[#0E0B14] px-3.5 py-2 text-sm text-[#FAF7F2] focus:border-[#8B5CF6] focus:outline-none"
+                  className="w-full rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#155EEF] focus:outline-none"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className={tx('formLabel', 'text-[#6B6560]')}>Action Patterns (Comma-separated)</label>
+                <label className={tx('formLabel', 'text-[#475569]')}>Action Patterns (Comma-separated)</label>
                 <input
                   type="text"
                   required
                   value={actions}
                   onChange={(e) => setActions(e.target.value)}
                   placeholder="e.g. restart_pod, kill_pod, scale_up"
-                  className="w-full rounded-lg border border-[#E8E2D9]/15 bg-[#0E0B14] px-3.5 py-2 text-xs font-mono text-[#FAF7F2] focus:border-[#8B5CF6] focus:outline-none"
+                  className="w-full rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2 text-xs font-mono text-[#0F172A] focus:border-[#155EEF] focus:outline-none"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className={tx('formLabel', 'text-[#6B6560]')}>Risk Tier</label>
+                <label className={tx('formLabel', 'text-[#475569]')}>Risk Tier</label>
                 <select
                   value={riskTier}
                   onChange={(e) => setRiskTier(e.target.value as RiskTier)}
-                  className="w-full rounded-lg border border-[#E8E2D9]/15 bg-[#0E0B14] px-3.5 py-2 text-sm text-[#FAF7F2] focus:border-[#8B5CF6] focus:outline-none"
+                  className="w-full rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#155EEF] focus:outline-none"
                 >
                   <option value="low">Low Risk (Autonomous)</option>
                   <option value="medium">Medium Risk</option>
@@ -316,57 +316,57 @@ function PoliciesContent() {
               </div>
 
               {/* Approval Toggle */}
-              <div className="space-y-2 rounded-lg border border-[#E8E2D9]/10 bg-[#0E0B14] p-4">
+              <div className="space-y-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-4">
                 <div className="flex items-center justify-between">
-                  <span className={tx('formLabel', 'text-[#FAF7F2] normal-case')}>Require Human Approval</span>
+                  <span className={tx('formLabel', 'text-[#0F172A] normal-case')}>Require Human Approval</span>
                   <input
                     type="checkbox"
                     checked={requiresApproval}
                     disabled={riskTier === 'critical'}
                     onChange={(e) => setRequiresApproval(e.target.checked)}
-                    className="h-4 w-4 rounded border-[#E8E2D9]/30 text-[#8B5CF6] focus:ring-[#8B5CF6] disabled:opacity-50 cursor-pointer"
+                    className="h-4 w-4 rounded border-[#CBD5E1]/30 text-[#155EEF] focus:ring-[#155EEF] disabled:opacity-50 cursor-pointer"
                   />
                 </div>
                 {riskTier === 'critical' && (
-                  <p className={tx('cardMeta', 'text-[#F5A623] italic')}>
+                  <p className={tx('cardMeta', 'text-[#B45309] italic')}>
                     Approval is hardcoded for critical risk — this cannot be disabled.
                   </p>
                 )}
               </div>
 
               <div className="space-y-1.5">
-                <label className={tx('formLabel', 'text-[#6B6560]')}>Description</label>
+                <label className={tx('formLabel', 'text-[#475569]')}>Description</label>
                 <textarea
                   rows={3}
                   value={desc}
                   onChange={(e) => setDesc(e.target.value)}
                   placeholder="Rationale for this policy constraint..."
-                  className="w-full rounded-lg border border-[#E8E2D9]/15 bg-[#0E0B14] px-3.5 py-2 text-sm text-[#FAF7F2] focus:border-[#8B5CF6] focus:outline-none"
+                  className="w-full rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#155EEF] focus:outline-none"
                 />
               </div>
 
               {createError && (
-                <div className="flex items-start gap-2 rounded-lg border border-[#EF4444]/30 bg-[#EF4444]/10 p-3 text-xs font-mono text-[#EF4444]">
+                <div className="flex items-start gap-2 rounded-lg border border-[#B42318] bg-[#FEE4E2] p-3 text-xs font-mono text-[#B42318]">
                   <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                   <span>{createError}</span>
                 </div>
               )}
 
-              <div className="flex justify-end gap-3 pt-4 border-t border-[#E8E2D9]/10">
+              <div className="flex justify-end gap-3 pt-4 border-t border-[#E2E8F0]">
                 <button
                   type="button"
                   onClick={() => {
                     setShowCreateModal(false);
                     setCreateError(null);
                   }}
-                  className="rounded-lg border border-[#E8E2D9]/15 px-4 py-2 text-xs font-semibold text-[#E8E2D9] hover:bg-[#E8E2D9]/5"
+                  className="rounded-lg border border-[#CBD5E1] px-4 py-2 text-xs font-semibold text-[#475569] hover:bg-[#F1F5F9]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={creating}
-                  className="rounded-lg bg-[#8B5CF6] px-5 py-2 text-xs font-semibold text-[#FAF7F2] hover:bg-[#8B5CF6]/90 disabled:opacity-50"
+                  className="rounded-lg bg-[#155EEF] px-5 py-2 text-xs font-semibold text-white hover:bg-[#1047C7] disabled:opacity-50"
                 >
                   {creating ? 'Saving Policy...' : 'Save Policy'}
                 </button>
@@ -381,7 +381,7 @@ function PoliciesContent() {
 
 export default function PoliciesPage() {
   return (
-    <div className="min-h-screen bg-[#0E0B14] text-[#FAF7F2]">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
       <Navbar />
       <AdminGate>
         <PoliciesContent />

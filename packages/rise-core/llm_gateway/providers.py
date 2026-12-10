@@ -174,6 +174,76 @@ class OpenAIAdapter:
 
 
 # ---------------------------------------------------------------------------
+# Anthropic adapter
+# ---------------------------------------------------------------------------
+
+_ANTHROPIC_BASE = "https://api.anthropic.com"
+_ANTHROPIC_VERSION = "2023-06-01"
+_ANTHROPIC_MAX_TOKENS = 4096
+
+_ANTHROPIC_SYSTEM_MSG = (
+    "You are a structured-output assistant. "
+    "Always respond with valid JSON matching the requested schema. "
+    "Do not include markdown code fences or any text outside the JSON object."
+)
+
+
+class AnthropicAdapter:
+    """Calls the Anthropic Messages API (https://api.anthropic.com/v1/messages)."""
+
+    def __init__(self, cfg: ProviderConfig) -> None:
+        if not cfg.api_key:
+            raise ValueError("AnthropicAdapter requires api_key")
+        self._cfg = cfg
+        self._base = cfg.base_url or _ANTHROPIC_BASE
+
+    async def complete(self, prompt: str) -> RawLLMResponse:
+        body: dict[str, Any] = {
+            "model": self._cfg.model,
+            "max_tokens": _ANTHROPIC_MAX_TOKENS,
+            "system": _ANTHROPIC_SYSTEM_MSG,
+            "messages": [{"role": "user", "content": prompt}],
+        }
+        if self._cfg.temperature is not None:
+            body["temperature"] = self._cfg.temperature
+        headers = {
+            "x-api-key": self._cfg.api_key or "",
+            "anthropic-version": _ANTHROPIC_VERSION,
+            "Content-Type": "application/json",
+        }
+        try:
+            async with httpx.AsyncClient(timeout=self._cfg.timeout_seconds) as client:
+                resp = await client.post(
+                    f"{self._base}/v1/messages",
+                    json=body,
+                    headers=headers,
+                )
+                resp.raise_for_status()
+        except httpx.TimeoutException as exc:
+            raise ProviderError(self._cfg.name, exc, timeout=True) from exc
+        except httpx.HTTPError as exc:
+            raise ProviderError(self._cfg.name, exc) from exc
+
+        data = resp.json()
+        try:
+            content = data["content"][0]["text"]
+            usage = data.get("usage", {})
+            input_tokens = int(usage.get("input_tokens", 0))
+            output_tokens = int(usage.get("output_tokens", 0))
+        except (KeyError, IndexError, TypeError) as exc:
+            raise ProviderError(
+                self._cfg.name,
+                ValueError(f"Unexpected Anthropic response shape: {data}"),
+            ) from exc
+
+        return RawLLMResponse(
+            content=content,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+        )
+
+
+# ---------------------------------------------------------------------------
 # Ollama adapter
 # ---------------------------------------------------------------------------
 
@@ -310,6 +380,8 @@ def make_adapter(cfg: ProviderConfig) -> ProviderAdapter:
         return GeminiAdapter(cfg)
     if cfg.name == "openai":
         return OpenAIAdapter(cfg)
+    if cfg.name == "anthropic":
+        return AnthropicAdapter(cfg)
     if cfg.name == "ollama":
         return OllamaAdapter(cfg)
     raise ValueError(f"Unknown provider: {cfg.name!r}")  # pragma: no cover

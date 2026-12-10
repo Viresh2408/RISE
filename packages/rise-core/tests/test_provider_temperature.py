@@ -19,6 +19,7 @@ import pytest
 
 from llm_gateway.config import ProviderConfig
 from llm_gateway.providers import (
+    AnthropicAdapter,
     GeminiAdapter,
     GroqAdapter,
     OllamaAdapter,
@@ -62,6 +63,10 @@ _OLLAMA_PAYLOAD = {
     "prompt_eval_count": 3,
     "eval_count": 2,
 }
+_ANTHROPIC_PAYLOAD = {
+    "content": [{"type": "text", "text": '{"x": 1}'}],
+    "usage": {"input_tokens": 3, "output_tokens": 2},
+}
 
 
 # ---------------------------------------------------------------------------
@@ -100,6 +105,14 @@ async def test_ollama_forwards_temperature(monkeypatch):
     assert captured[0]["options"]["temperature"] == 0.0
 
 
+@pytest.mark.anyio
+async def test_anthropic_forwards_temperature(monkeypatch):
+    captured = _patch_post(monkeypatch, _ANTHROPIC_PAYLOAD)
+    cfg = ProviderConfig(name="anthropic", model="claude-3-5-sonnet-latest", api_key="k", temperature=0.0)
+    await AnthropicAdapter(cfg).complete("prompt")
+    assert captured[0]["temperature"] == 0.0
+
+
 # ---------------------------------------------------------------------------
 # temperature None -> omitted (provider default applies)
 # ---------------------------------------------------------------------------
@@ -126,3 +139,11 @@ async def test_ollama_omits_options_when_none(monkeypatch):
     cfg = ProviderConfig(name="ollama", model="llama3", base_url="http://localhost:11434")
     await OllamaAdapter(cfg).complete("prompt")
     assert "options" not in captured[0]
+
+
+@pytest.mark.anyio
+async def test_anthropic_omits_temperature_when_none(monkeypatch):
+    captured = _patch_post(monkeypatch, _ANTHROPIC_PAYLOAD)
+    cfg = ProviderConfig(name="anthropic", model="claude-3-5-sonnet-latest", api_key="k")
+    await AnthropicAdapter(cfg).complete("prompt")
+    assert "temperature" not in captured[0]

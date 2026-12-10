@@ -64,7 +64,7 @@ function ConfidenceArc({ resolved }: { resolved: ResolvedConfidence }) {
           cx="56"
           cy="56"
           r={radius}
-          stroke="#E8E2D9"
+          stroke="#CBD5E1"
           strokeWidth="6"
           strokeOpacity="0.12"
           fill="transparent"
@@ -74,7 +74,7 @@ function ConfidenceArc({ resolved }: { resolved: ResolvedConfidence }) {
             cx="56"
             cy="56"
             r={radius}
-            stroke="#8B5CF6"
+            stroke="#155EEF"
             strokeWidth="6"
             strokeDasharray={circumference}
             strokeDashoffset={strokeDashoffset}
@@ -85,10 +85,10 @@ function ConfidenceArc({ resolved }: { resolved: ResolvedConfidence }) {
         )}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-1 pointer-events-none">
-        <span className={`font-display text-xl font-bold tabular-nums leading-none ${computed ? 'text-[#8B5CF6]' : 'text-[#6B6560]'}`}>
+        <span className={`font-display text-xl font-bold tabular-nums leading-none ${computed ? 'text-[#155EEF]' : 'text-[#475569]'}`}>
           {resolved.display}
         </span>
-        <span className="text-[9px] font-mono font-semibold uppercase tracking-wider text-[#6B6560] mt-1">
+        <span className="text-[9px] font-mono font-semibold uppercase tracking-wider text-[#475569] mt-1">
           {computed ? 'Confidence' : 'Not computed'}
         </span>
       </div>
@@ -100,11 +100,11 @@ function ConfidenceArc({ resolved }: { resolved: ResolvedConfidence }) {
 function RiskTierBadge({ tier }: { tier: RiskTier }) {
   const getRiskStyle = (r: RiskTier) => {
     switch (r) {
-      case 'critical': return 'bg-[#EF4444]/15 text-[#EF4444] border-[#EF4444]/30';
+      case 'critical': return 'bg-[#FEE4E2] text-[#B42318] border-[#B42318]';
       case 'high': return 'bg-[#F97316]/15 text-[#F97316] border-[#F97316]/30';
-      case 'medium': return 'bg-[#F59E0B]/15 text-[#F59E0B] border-[#F59E0B]/30';
+      case 'medium': return 'bg-[#FEF3C7] text-[#B45309] border-[#B45309]/30';
       case 'low':
-      default: return 'bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/30';
+      default: return 'bg-[#DCFCE7] text-[#15803D] border-[#15803D]';
     }
   };
 
@@ -127,10 +127,10 @@ function ThreatRiskArc({ score }: { score: number }) {
 
   // Severity-adaptive colour: matches the RiskTierBadge colour scale
   const arcColor =
-    score >= 75 ? '#EF4444' :  // critical / SEV1
+    score >= 75 ? '#B42318' :  // critical / SEV1
     score >= 50 ? '#F97316' :  // high / SEV2
-    score >= 25 ? '#F59E0B' :  // medium / SEV3
-                  '#22C55E';   // low / SEV4
+    score >= 25 ? '#B45309' :  // medium / SEV3
+                  '#15803D';   // low / SEV4
 
   const isUncomputed = score === 0;
 
@@ -142,7 +142,7 @@ function ThreatRiskArc({ score }: { score: number }) {
           cx="56"
           cy="56"
           r={radius}
-          stroke="#E8E2D9"
+          stroke="#CBD5E1"
           strokeWidth="6"
           strokeOpacity="0.12"
           fill="transparent"
@@ -166,8 +166,8 @@ function ThreatRiskArc({ score }: { score: number }) {
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-1 pointer-events-none">
         {isUncomputed ? (
           <>
-            <span className="font-mono text-base font-bold text-[#6B6560] leading-none">N/A</span>
-            <span className="text-[9px] font-mono font-semibold uppercase tracking-wider text-[#6B6560] mt-1">
+            <span className="font-mono text-base font-bold text-[#475569] leading-none">N/A</span>
+            <span className="text-[9px] font-mono font-semibold uppercase tracking-wider text-[#475569] mt-1">
               No Run
             </span>
           </>
@@ -179,7 +179,7 @@ function ThreatRiskArc({ score }: { score: number }) {
             >
               {score}
             </span>
-            <span className="text-[9px] font-mono font-semibold uppercase tracking-wider text-[#6B6560] mt-1">
+            <span className="text-[9px] font-mono font-semibold uppercase tracking-wider text-[#475569] mt-1">
               Risk Score
             </span>
           </>
@@ -193,26 +193,26 @@ function ThreatRiskArc({ score }: { score: number }) {
 function DiffViewer({ diff }: { diff: string }) {
   const lines = diff.split('\n');
   return (
-    <div className="rounded-lg bg-[#05040A] border border-[#E8E2D9]/10 font-mono text-xs overflow-x-auto divide-y divide-white/[0.03]">
+    <div className="rounded-lg bg-[#05040A] border border-[#E2E8F0] font-mono text-xs overflow-x-auto divide-y divide-white/[0.03]">
       {lines.map((line, idx) => {
-        let lineStyle = 'text-[#E8E2D9]/80';
+        let lineStyle = 'text-[#475569]/80';
         let bgStyle = 'bg-transparent';
         if (line.startsWith('+') && !line.startsWith('+++')) {
-          lineStyle = 'text-[#4ADE80] font-medium';
-          bgStyle = 'bg-[#22C55E]/10';
+          lineStyle = 'text-[#15803D] font-medium';
+          bgStyle = 'bg-[#DCFCE7]';
         } else if (line.startsWith('-') && !line.startsWith('---')) {
           lineStyle = 'text-[#F87171] font-medium';
-          bgStyle = 'bg-[#EF4444]/10';
+          bgStyle = 'bg-[#FEE4E2]';
         } else if (line.startsWith('@@')) {
-          lineStyle = 'text-[#A78BFA] font-semibold';
-          bgStyle = 'bg-[#8B5CF6]/10';
+          lineStyle = 'text-[#155EEF] font-semibold';
+          bgStyle = 'bg-[#E8F0FE]';
         } else if (line.startsWith('//') || line.startsWith('#')) {
-          lineStyle = 'text-[#6B6560] italic';
+          lineStyle = 'text-[#475569] italic';
         }
 
         return (
           <div key={idx} className={`px-3.5 py-1.5 flex items-start gap-3 ${bgStyle}`}>
-            <span className="select-none text-[10px] text-[#6B6560]/60 w-6 text-right tabular-nums pt-0.5">{idx + 1}</span>
+            <span className="select-none text-[10px] text-[#475569]/60 w-6 text-right tabular-nums pt-0.5">{idx + 1}</span>
             <span className={`flex-1 whitespace-pre leading-relaxed ${lineStyle}`}>{line}</span>
           </div>
         );
@@ -259,29 +259,29 @@ function GitHubSourceEvidencePanel({
 
   // Status pill
   const statusInfo = isFixed
-    ? { label: 'Fixed in GitHub', color: 'bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/30', dot: '#22C55E' }
+    ? { label: 'Fixed in GitHub', color: 'bg-[#DCFCE7] text-[#15803D] border-[#15803D]', dot: '#15803D' }
     : isBugPresent
-    ? { label: 'Bug Detected in GitHub', color: 'bg-[#EF4444]/15 text-[#EF4444] border-[#EF4444]/30', dot: '#EF4444' }
+    ? { label: 'Bug Detected in GitHub', color: 'bg-[#FEE4E2] text-[#B42318] border-[#B42318]', dot: '#B42318' }
     : loading
-    ? { label: 'Checking GitHub...', color: 'bg-[#6B6560]/15 text-[#6B6560] border-[#6B6560]/30', dot: '#6B6560' }
-    : { label: 'Status Unknown', color: 'bg-[#F59E0B]/15 text-[#F59E0B] border-[#F59E0B]/30', dot: '#F59E0B' };
+    ? { label: 'Checking GitHub...', color: 'bg-[#475569]/15 text-[#475569] border-[#475569]/30', dot: '#475569' }
+    : { label: 'Status Unknown', color: 'bg-[#FEF3C7] text-[#B45309] border-[#B45309]/30', dot: '#B45309' };
 
   return (
-    <div className="rounded-xl border border-[#EF4444]/30 bg-gradient-to-b from-[#1A0A0A] to-[#151121] p-6 space-y-5 shadow-xl">
+    <div className="rounded-xl border border-[#B42318] bg-gradient-to-b from-[#1A0A0A] to-[#151121] p-6 space-y-5 shadow-xl">
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-[#EF4444]/15">
-            <Bug className="w-4 h-4 text-[#EF4444]" />
+          <div className="p-2 rounded-lg bg-[#FEE4E2]">
+            <Bug className="w-4 h-4 text-[#B42318]" />
           </div>
           <div>
-            <h2 className={tx('sectionHeader', 'text-[#FAF7F2] flex items-center gap-2')}>
+            <h2 className={tx('sectionHeader', 'text-[#0F172A] flex items-center gap-2')}>
               <span>GitHub Source Evidence</span>
-              <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded bg-[#EF4444]/20 text-[#EF4444] border border-[#EF4444]/30">
+              <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded bg-[#FEE4E2] text-[#B42318] border border-[#B42318]">
                 Live
               </span>
             </h2>
-            <p className="text-[11px] font-mono text-[#6B6560] mt-0.5">
+            <p className="text-[11px] font-mono text-[#475569] mt-0.5">
               Real file content from GitHub — inspect the bug before deciding
             </p>
           </div>
@@ -295,7 +295,7 @@ function GitHubSourceEvidencePanel({
             href={liveGithubUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#8B5CF6]/15 text-[#8B5CF6] border border-[#8B5CF6]/30 text-[11px] font-mono font-semibold hover:bg-[#8B5CF6]/25 transition-colors"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#E8F0FE] text-[#155EEF] border border-[#155EEF] text-[11px] font-mono font-semibold hover:bg-[#155EEF]/25 transition-colors"
           >
             <GitBranch className="w-3 h-3" />
             <span>View on GitHub</span>
@@ -305,42 +305,42 @@ function GitHubSourceEvidencePanel({
       </div>
 
       {/* File info bar */}
-      <div className="rounded-lg bg-[#0A0505] border border-[#EF4444]/15 px-4 py-2.5 flex items-center justify-between flex-wrap gap-2">
+      <div className="rounded-lg bg-[#0A0505] border border-[#B42318]/15 px-4 py-2.5 flex items-center justify-between flex-wrap gap-2">
         <div className="flex items-center gap-2 font-mono text-xs">
-          <FileCode className="w-3.5 h-3.5 text-[#8B5CF6]" />
-          <code className="text-[#C084FC]">{filePath}</code>
+          <FileCode className="w-3.5 h-3.5 text-[#155EEF]" />
+          <code className="text-[#155EEF]">{filePath}</code>
           {patternId && (
-            <span className="text-[#6B6560]">• Pattern: <code className="text-[#F59E0B]">{patternId}</code></span>
+            <span className="text-[#475569]">• Pattern: <code className="text-[#B45309]">{patternId}</code></span>
           )}
         </div>
         {fileSha && (
-          <span className="text-[10px] font-mono text-[#6B6560]">
-            SHA: <code className="text-[#8B5CF6]/70">{fileSha.slice(0, 10)}</code>
+          <span className="text-[10px] font-mono text-[#475569]">
+            SHA: <code className="text-[#155EEF]/70">{fileSha.slice(0, 10)}</code>
           </span>
         )}
       </div>
 
       {/* Decision callout when bug is still live */}
       {isBugPresent && !isFixed && (
-        <div className="flex items-start gap-3 rounded-lg border border-[#EF4444]/30 bg-[#EF4444]/8 p-3.5">
-          <AlertTriangle className="w-4 h-4 text-[#EF4444] flex-shrink-0 mt-0.5" />
+        <div className="flex items-start gap-3 rounded-lg border border-[#B42318] bg-[#B42318]/8 p-3.5">
+          <AlertTriangle className="w-4 h-4 text-[#B42318] flex-shrink-0 mt-0.5" />
           <div className="space-y-0.5">
-            <p className="text-xs font-semibold text-[#EF4444]">Bug confirmed live in GitHub main branch</p>
-            <p className="text-[11px] text-[#A8A29E] leading-relaxed">
+            <p className="text-xs font-semibold text-[#B42318]">Bug confirmed live in GitHub main branch</p>
+            <p className="text-[11px] text-[#475569] leading-relaxed">
               The code anti-pattern below is currently present in the repository. Review the diff,
-              then use <strong className="text-[#FAF7F2]">Approve &amp; Push Fix</strong> to commit the automated patch
-              and open a Pull Request, or <strong className="text-[#FAF7F2]">Reject</strong> to dismiss.
+              then use <strong className="text-[#0F172A]">Approve &amp; Push Fix</strong> to commit the automated patch
+              and open a Pull Request, or <strong className="text-[#0F172A]">Reject</strong> to dismiss.
             </p>
           </div>
         </div>
       )}
 
       {isFixed && (
-        <div className="flex items-start gap-3 rounded-lg border border-[#22C55E]/30 bg-[#22C55E]/8 p-3.5">
-          <CheckCircle2 className="w-4 h-4 text-[#22C55E] flex-shrink-0 mt-0.5" />
+        <div className="flex items-start gap-3 rounded-lg border border-[#15803D] bg-[#15803D]/8 p-3.5">
+          <CheckCircle2 className="w-4 h-4 text-[#15803D] flex-shrink-0 mt-0.5" />
           <div className="space-y-0.5">
-            <p className="text-xs font-semibold text-[#22C55E]">Fix already present in GitHub</p>
-            <p className="text-[11px] text-[#A8A29E] leading-relaxed">
+            <p className="text-xs font-semibold text-[#15803D]">Fix already present in GitHub</p>
+            <p className="text-[11px] text-[#475569] leading-relaxed">
               The automated fix has been applied to the file. This incident will be auto-resolved
               on the next GitHub Monitor cycle.
             </p>
@@ -353,15 +353,15 @@ function GitHubSourceEvidencePanel({
         <div className="space-y-2">
           <button
             onClick={() => setShowBuggyCode(!showBuggyCode)}
-            className="flex items-center gap-2 text-xs font-semibold text-[#EF4444] hover:text-[#F87171] transition-colors"
+            className="flex items-center gap-2 text-xs font-semibold text-[#B42318] hover:text-[#F87171] transition-colors"
           >
             <Eye className="w-3.5 h-3.5" />
             <span>{showBuggyCode ? 'Hide' : 'Show'} Current Buggy Code in GitHub</span>
             {showBuggyCode ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
           </button>
           {showBuggyCode && (
-            <div className="rounded-lg bg-[#05040A] border border-[#EF4444]/20 p-4">
-              <div className="text-[10px] font-mono text-[#EF4444]/60 uppercase tracking-wider mb-2 pb-1.5 border-b border-[#EF4444]/10">
+            <div className="rounded-lg bg-[#05040A] border border-[#B42318]/20 p-4">
+              <div className="text-[10px] font-mono text-[#B42318]/60 uppercase tracking-wider mb-2 pb-1.5 border-b border-[#B42318]/10">
                 Current file content (buggy lines)
               </div>
               <div className="font-mono text-xs overflow-x-auto">
@@ -373,19 +373,19 @@ function GitHubSourceEvidencePanel({
                     <div
                       key={i}
                       className={`px-3 py-1 flex items-start gap-3 ${
-                        isHighlighted ? 'bg-[#EF4444]/15 rounded' : ''
+                        isHighlighted ? 'bg-[#FEE4E2] rounded' : ''
                       }`}
                     >
-                      <span className="select-none text-[10px] text-[#6B6560]/50 w-8 text-right tabular-nums pt-0.5 flex-shrink-0">
+                      <span className="select-none text-[10px] text-[#475569]/50 w-8 text-right tabular-nums pt-0.5 flex-shrink-0">
                         {line.split(':')[0]}
                       </span>
                       <span className={`flex-1 whitespace-pre leading-relaxed ${
-                        isHighlighted ? 'text-[#F87171] font-semibold' : 'text-[#E8E2D9]/70'
+                        isHighlighted ? 'text-[#F87171] font-semibold' : 'text-[#475569]/70'
                       }`}>
                         {line.includes(':') ? line.slice(line.indexOf(':') + 1) : line}
                       </span>
                       {isHighlighted && (
-                        <span className="text-[9px] font-mono font-bold text-[#EF4444] bg-[#EF4444]/20 px-1 py-0.5 rounded flex-shrink-0">BUG</span>
+                        <span className="text-[9px] font-mono font-bold text-[#B42318] bg-[#FEE4E2] px-1 py-0.5 rounded flex-shrink-0">BUG</span>
                       )}
                     </div>
                   );
@@ -401,7 +401,7 @@ function GitHubSourceEvidencePanel({
         <div className="space-y-2">
           <button
             onClick={() => setShowDiff(!showDiff)}
-            className="flex items-center gap-2 text-xs font-semibold text-[#22C55E] hover:text-[#4ADE80] transition-colors"
+            className="flex items-center gap-2 text-xs font-semibold text-[#15803D] hover:text-[#15803D] transition-colors"
           >
             <GitMerge className="w-3.5 h-3.5" />
             <span>{showDiff ? 'Hide' : 'Show'} Proposed Fix Diff (will be applied on Approve)</span>
@@ -410,9 +410,9 @@ function GitHubSourceEvidencePanel({
           {showDiff && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between px-1">
-                <span className="text-[10px] font-mono text-[#6B6560] uppercase tracking-wider">Proposed patch — not yet applied</span>
-                <span className="text-[10px] font-mono text-[#22C55E] flex items-center gap-1">
-                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#22C55E]" />
+                <span className="text-[10px] font-mono text-[#475569] uppercase tracking-wider">Proposed patch — not yet applied</span>
+                <span className="text-[10px] font-mono text-[#15803D] flex items-center gap-1">
+                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#15803D]" />
                   Read-only preview
                 </span>
               </div>
@@ -423,7 +423,7 @@ function GitHubSourceEvidencePanel({
       )}
 
       {!proposedDiff && !loading && isBugPresent && (
-        <div className="text-[11px] font-mono text-[#6B6560] text-center py-2">
+        <div className="text-[11px] font-mono text-[#475569] text-center py-2">
           No automated patch available for this pattern — manual fix required.
         </div>
       )}
@@ -437,12 +437,12 @@ function GitHubSourceEvidencePanel({
 // silently or fabricating a plausible value (Phase 1 honest-state contract).
 function SectionUnavailable({ icon: Icon, title, message }: { icon: LucideIcon; title: string; message: string }) {
   return (
-    <div className="rounded-xl border border-[#E8E2D9]/15 bg-[#151121] p-6 space-y-2">
-      <h2 className={tx('sectionHeader', 'text-[#FAF7F2] flex items-center gap-2')}>
-        <Icon className="w-4 h-4 text-[#6B6560]" />
+    <div className="rounded-xl border border-[#CBD5E1] bg-white p-6 space-y-2">
+      <h2 className={tx('sectionHeader', 'text-[#0F172A] flex items-center gap-2')}>
+        <Icon className="w-4 h-4 text-[#475569]" />
         <span>{title}</span>
       </h2>
-      <p className="text-xs font-mono text-[#6B6560] leading-relaxed">{message}</p>
+      <p className="text-xs font-mono text-[#475569] leading-relaxed">{message}</p>
     </div>
   );
 }
@@ -496,7 +496,7 @@ export default function IncidentDetailPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0E0B14] text-[#FAF7F2]">
+      <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
         <Navbar />
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
           <CardSkeleton count={2} variant="incident" />
@@ -507,7 +507,7 @@ export default function IncidentDetailPage() {
 
   if (errorMsg || !incident) {
     return (
-      <div className="min-h-screen bg-[#0E0B14] text-[#FAF7F2]">
+      <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
         <Navbar />
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
           <EmptyState
@@ -550,7 +550,7 @@ export default function IncidentDetailPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0E0B14] text-[#FAF7F2]">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
       <Navbar />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
@@ -558,7 +558,7 @@ export default function IncidentDetailPage() {
         <div>
           <Link
             href="/incidents"
-            className="inline-flex items-center gap-2 text-xs font-semibold text-[#6B6560] hover:text-[#FAF7F2] transition-colors"
+            className="inline-flex items-center gap-2 text-xs font-semibold text-[#475569] hover:text-[#0F172A] transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back to Incidents Console</span>
@@ -566,11 +566,11 @@ export default function IncidentDetailPage() {
         </div>
 
         {/* ── HEADER ROW ── */}
-        <div className="rounded-xl border border-[#E8E2D9]/15 bg-[#151121] p-6 space-y-4">
+        <div className="rounded-xl border border-[#CBD5E1] bg-white p-6 space-y-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="space-y-1.5">
               <div className="flex items-center gap-3 flex-wrap">
-                <span className={tx('incidentTitle', 'text-[#FAF7F2]')}>{incident.title}</span>
+                <span className={tx('incidentTitle', 'text-[#0F172A]')}>{incident.title}</span>
                 <span className={`px-2.5 py-0.5 rounded text-xs font-mono font-bold border ${SEVERITY_META[incident.severity].badgeClass}`}>
                   {SEVERITY_META[incident.severity].label}
                 </span>
@@ -578,19 +578,19 @@ export default function IncidentDetailPage() {
                   {INCIDENT_STATUS_META[incident.status].label}
                 </span>
               </div>
-              <div className="flex items-center gap-4 text-xs text-[#6B6560] flex-wrap">
-                <span>ID: <code className="font-mono text-[#E8E2D9]">#{incident.id}</code></span>
+              <div className="flex items-center gap-4 text-xs text-[#475569] flex-wrap">
+                <span>ID: <code className="font-mono text-[#475569]">#{incident.id}</code></span>
                 {incident.affected_service && (
-                  <span>Service: <code className="font-mono text-[#8B5CF6]">{incident.affected_service}</code></span>
+                  <span>Service: <code className="font-mono text-[#155EEF]">{incident.affected_service}</code></span>
                 )}
-                <span>Triggered: <code className="font-mono text-[#6B6560] tabular-nums">{new Date(incident.created_at).toLocaleString()}</code></span>
+                <span>Triggered: <code className="font-mono text-[#475569] tabular-nums">{new Date(incident.created_at).toLocaleString()}</code></span>
               </div>
             </div>
 
             <div className="flex items-center gap-3 flex-wrap self-start md:self-center">
               <button
                 onClick={() => fetchIncidentDetail(false)}
-                className="inline-flex items-center gap-2 rounded-lg border border-[#E8E2D9]/15 bg-[#0E0B14] px-4 py-2 text-xs font-semibold text-[#E8E2D9] hover:bg-[#E8E2D9]/10 transition-colors"
+                className="inline-flex items-center gap-2 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-4 py-2 text-xs font-semibold text-[#475569] hover:bg-[#E2E8F0] transition-colors"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Refresh State</span>
@@ -598,7 +598,7 @@ export default function IncidentDetailPage() {
 
               <button
                 onClick={() => { setDeleteError(null); setShowDeleteConfirm(true); }}
-                className="inline-flex items-center gap-2 rounded-lg border border-[#EF4444]/30 bg-[#EF4444]/10 px-4 py-2 text-xs font-semibold text-[#EF4444] hover:bg-[#EF4444]/20 transition-colors"
+                className="inline-flex items-center gap-2 rounded-lg border border-[#B42318] bg-[#FEE4E2] px-4 py-2 text-xs font-semibold text-[#B42318] hover:bg-[#FEE4E2] transition-colors"
               >
                 <XCircle className="w-3.5 h-3.5" />
                 <span>Delete Incident</span>
@@ -615,30 +615,30 @@ export default function IncidentDetailPage() {
 
             {/* 1. Timeline Stepper */}
             {incident.timeline && incident.timeline.length > 0 && (
-              <div className="rounded-xl border border-[#E8E2D9]/15 bg-[#151121] p-6 space-y-6">
-                <div className="flex items-center justify-between flex-wrap gap-2 border-b border-[#E8E2D9]/10 pb-4">
-                  <h2 className={tx('sectionHeader', 'text-[#FAF7F2] flex items-center gap-2')}>
-                    <Clock className="w-4 h-4 text-[#8B5CF6]" />
+              <div className="rounded-xl border border-[#CBD5E1] bg-white p-6 space-y-6">
+                <div className="flex items-center justify-between flex-wrap gap-2 border-b border-[#E2E8F0] pb-4">
+                  <h2 className={tx('sectionHeader', 'text-[#0F172A] flex items-center gap-2')}>
+                    <Clock className="w-4 h-4 text-[#155EEF]" />
                     <span>Agent Investigation Timeline</span>
                   </h2>
                 </div>
 
-                <div className="relative pl-6 space-y-6 border-l-2 border-[#8B5CF6]/30">
+                <div className="relative pl-6 space-y-6 border-l-2 border-[#155EEF]">
                   {incident.timeline.map((step, idx) => (
                     <div key={idx} className="relative group">
-                      <div className="absolute -left-[31px] top-0.5 h-4 w-4 rounded-full border-2 border-[#8B5CF6] bg-[#0E0B14] group-hover:bg-[#8B5CF6] transition-colors" />
+                      <div className="absolute -left-[31px] top-0.5 h-4 w-4 rounded-full border-2 border-[#155EEF] bg-[#F8FAFC] group-hover:bg-[#155EEF] transition-colors" />
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-4 flex-wrap">
-                          <span className={tx('cardTitle', 'text-[#FAF7F2] text-sm')}>{step.event}</span>
-                          <span className="text-[11px] font-mono text-[#6B6560] tabular-nums">
+                          <span className={tx('cardTitle', 'text-[#0F172A] text-sm')}>{step.event}</span>
+                          <span className="text-[11px] font-mono text-[#475569] tabular-nums">
                             {new Date(step.timestamp).toLocaleTimeString()}
                           </span>
                         </div>
                         {step.author && (
-                          <div className="text-[11px] font-mono text-[#8B5CF6]/90 font-medium">{step.author}</div>
+                          <div className="text-[11px] font-mono text-[#155EEF]/90 font-medium">{step.author}</div>
                         )}
                         {step.text && (
-                          <p className={tx('cardSummary', 'text-[#6B6560]')}>{step.text}</p>
+                          <p className={tx('cardSummary', 'text-[#475569]')}>{step.text}</p>
                         )}
                       </div>
                     </div>
@@ -649,14 +649,14 @@ export default function IncidentDetailPage() {
 
             {/* 2. RCA Section */}
             {rootCause ? (
-              <div className="rounded-xl border border-[#E8E2D9]/15 bg-[#151121] p-6 space-y-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E8E2D9]/10 pb-4">
+              <div className="rounded-xl border border-[#CBD5E1] bg-white p-6 space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E2E8F0] pb-4">
                   <div className="space-y-0.5">
-                    <h2 className={tx('sectionHeader', 'text-[#FAF7F2] flex items-center gap-2')}>
-                      <Cpu className="w-4 h-4 text-[#8B5CF6]" />
+                    <h2 className={tx('sectionHeader', 'text-[#0F172A] flex items-center gap-2')}>
+                      <Cpu className="w-4 h-4 text-[#155EEF]" />
                       <span>Root Cause Analysis &amp; Evidence</span>
                     </h2>
-                    <p className="text-[11px] font-mono text-[#6B6560]">
+                    <p className="text-[11px] font-mono text-[#475569]">
                       Evidence-backed diagnosis produced by the root-cause analysis stage
                     </p>
                   </div>
@@ -665,9 +665,9 @@ export default function IncidentDetailPage() {
                 <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6">
                   <ConfidenceArc resolved={resolveConfidence(rootCause.confidence)} />
                   <div className="space-y-2 flex-1">
-                    <h3 className={tx('cardTitle', 'text-[#FAF7F2]')}>{rootCause.cause}</h3>
+                    <h3 className={tx('cardTitle', 'text-[#0F172A]')}>{rootCause.cause}</h3>
                     {rootCause.explanation && (
-                      <p className={tx('rcaProse', 'text-[#E8E2D9]/90')}>{rootCause.explanation}</p>
+                      <p className={tx('rcaProse', 'text-[#475569]/90')}>{rootCause.explanation}</p>
                     )}
                   </div>
                 </div>
@@ -675,21 +675,21 @@ export default function IncidentDetailPage() {
                 {/* Evidence Table */}
                 {rootCause.evidence && rootCause.evidence.length > 0 && (
                   <div className="space-y-3 pt-2">
-                    <h4 className={tx('sectionHeader', 'text-[#6B6560] text-xs')}>Gathered Evidence Tokens</h4>
-                    <div className="overflow-x-auto rounded-lg border border-[#E8E2D9]/15">
+                    <h4 className={tx('sectionHeader', 'text-[#475569] text-xs')}>Gathered Evidence Tokens</h4>
+                    <div className="overflow-x-auto rounded-lg border border-[#CBD5E1]">
                       <table className="w-full text-left text-xs font-mono">
-                        <thead className="bg-[#0E0B14] text-[#6B6560] border-b border-[#E8E2D9]/10">
+                        <thead className="bg-[#F8FAFC] text-[#475569] border-b border-[#E2E8F0]">
                           <tr>
                             <th className="p-3">Source</th>
                             <th className="p-3">Type</th>
                             <th className="p-3">Description / Attribution</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#E8E2D9]/10 text-[#E8E2D9]">
+                        <tbody className="divide-y divide-[#CBD5E1]/10 text-[#475569]">
                           {rootCause.evidence.map((ev, i) => (
-                            <tr key={i} className="hover:bg-[#E8E2D9]/5">
-                              <td className="p-3 font-semibold text-[#8B5CF6]">{ev.source}</td>
-                              <td className="p-3 uppercase text-[#6B6560]">{ev.type}</td>
+                            <tr key={i} className="hover:bg-[#F1F5F9]">
+                              <td className="p-3 font-semibold text-[#155EEF]">{ev.source}</td>
+                              <td className="p-3 uppercase text-[#475569]">{ev.type}</td>
                               <td className="p-3">
                                 <div>{ev.description}</div>
                               </td>
@@ -704,12 +704,12 @@ export default function IncidentDetailPage() {
                 {/* Similar Incidents */}
                 {rootCause.similar_incidents && rootCause.similar_incidents.length > 0 && (
                   <div className="space-y-3 pt-2">
-                    <h4 className={tx('sectionHeader', 'text-[#6B6560] text-xs')}>Vector Similarity Matches</h4>
+                    <h4 className={tx('sectionHeader', 'text-[#475569] text-xs')}>Vector Similarity Matches</h4>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {rootCause.similar_incidents.map((ref, i) => (
-                        <div key={i} className="rounded-lg border border-[#E8E2D9]/15 bg-[#0E0B14] p-3 flex items-center justify-between text-xs font-mono">
-                          <span className="text-[#E8E2D9] truncate">{ref.title}</span>
-                          <span className="text-[#8B5CF6] font-bold ml-2">{Math.round(ref.similarity * 100)}%</span>
+                        <div key={i} className="rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] p-3 flex items-center justify-between text-xs font-mono">
+                          <span className="text-[#475569] truncate">{ref.title}</span>
+                          <span className="text-[#155EEF] font-bold ml-2">{Math.round(ref.similarity * 100)}%</span>
                         </div>
                       ))}
                     </div>
@@ -747,16 +747,16 @@ export default function IncidentDetailPage() {
                 );
 
               return (
-                <div className="rounded-xl border border-[#E8E2D9]/15 bg-[#151121] p-6 space-y-6">
-                  <div className="flex items-center justify-between border-b border-[#E8E2D9]/10 pb-4 flex-wrap gap-2">
-                    <h2 className={tx('sectionHeader', 'text-[#FAF7F2] flex items-center gap-2')}>
-                      <Layers className="w-4 h-4 text-[#8B5CF6]" />
+                <div className="rounded-xl border border-[#CBD5E1] bg-white p-6 space-y-6">
+                  <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-4 flex-wrap gap-2">
+                    <h2 className={tx('sectionHeader', 'text-[#0F172A] flex items-center gap-2')}>
+                      <Layers className="w-4 h-4 text-[#155EEF]" />
                       <span>Recommended Action Plan</span>
                     </h2>
                     <div className="flex items-center gap-2 flex-wrap">
                       {isSimulatedAction && (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border uppercase font-mono text-[10px] font-bold bg-[#8B5CF6]/15 text-[#C084FC] border-[#8B5CF6]/30">
-                          <ShieldAlert className="w-3.5 h-3.5 text-[#8B5CF6]" />
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border uppercase font-mono text-[10px] font-bold bg-[#E8F0FE] text-[#155EEF] border-[#155EEF]">
+                          <ShieldAlert className="w-3.5 h-3.5 text-[#155EEF]" />
                           <span>Simulated (Audited)</span>
                         </span>
                       )}
@@ -765,14 +765,14 @@ export default function IncidentDetailPage() {
                   </div>
 
                   <div className="space-y-4">
-                    <p className={tx('rcaProse', 'text-[#FAF7F2] font-semibold')}>
+                    <p className={tx('rcaProse', 'text-[#0F172A] font-semibold')}>
                       {decision.recommended_action.description}
                     </p>
 
-                    <div className="space-y-2 pl-4 border-l-2 border-[#8B5CF6]">
+                    <div className="space-y-2 pl-4 border-l-2 border-[#155EEF]">
                       {decision.recommended_action.steps.map((step, idx) => (
-                        <div key={idx} className="flex items-start gap-2.5 text-xs font-mono text-[#E8E2D9]">
-                          <span className="text-[#8B5CF6] font-bold">{idx + 1}.</span>
+                        <div key={idx} className="flex items-start gap-2.5 text-xs font-mono text-[#475569]">
+                          <span className="text-[#155EEF] font-bold">{idx + 1}.</span>
                           <span>{step}</span>
                         </div>
                       ))}
@@ -780,9 +780,9 @@ export default function IncidentDetailPage() {
 
                     {/* Proposed Code Patch / Snippet Fix Preview or Simulated Action / Unavailability Notice */}
                     {decision.recommended_action?.code_fix_snippet?.diff ? (
-                      <div className="mt-4 rounded-lg border border-[#8B5CF6]/30 bg-[#0E0B14] p-4 space-y-3">
+                      <div className="mt-4 rounded-lg border border-[#155EEF] bg-[#F8FAFC] p-4 space-y-3">
                         <div className="flex items-center justify-between flex-wrap gap-2">
-                          <div className="flex items-center gap-2 text-xs font-mono font-semibold text-[#8B5CF6]">
+                          <div className="flex items-center gap-2 text-xs font-mono font-semibold text-[#155EEF]">
                             <FileCode className="w-4 h-4" />
                             <span>Grounded Code Fix Snippet & GitHub Trace</span>
                           </div>
@@ -795,7 +795,7 @@ export default function IncidentDetailPage() {
                                 href={href}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="text-xs font-mono text-[#8B5CF6] hover:underline flex items-center gap-1.5 bg-[#8B5CF6]/15 px-2.5 py-1 rounded border border-[#8B5CF6]/30 font-semibold"
+                                className="text-xs font-mono text-[#155EEF] hover:underline flex items-center gap-1.5 bg-[#E8F0FE] px-2.5 py-1 rounded border border-[#155EEF] font-semibold"
                               >
                                 <Link2 className="w-3.5 h-3.5" />
                                 <span>GitHub: {snippet.file} ({snippet.lines})</span>
@@ -808,27 +808,27 @@ export default function IncidentDetailPage() {
                         )}
                       </div>
                     ) : isSimulatedAction ? (
-                      <div className="mt-4 rounded-lg border border-[#8B5CF6]/30 bg-[#0E0B14] p-4 space-y-2">
+                      <div className="mt-4 rounded-lg border border-[#155EEF] bg-[#F8FAFC] p-4 space-y-2">
                         <div className="flex items-center justify-between flex-wrap gap-2">
-                          <div className="flex items-center gap-2 text-xs font-mono font-semibold text-[#C084FC]">
-                            <ShieldCheck className="w-4 h-4 text-[#8B5CF6]" />
+                          <div className="flex items-center gap-2 text-xs font-mono font-semibold text-[#155EEF]">
+                            <ShieldCheck className="w-4 h-4 text-[#155EEF]" />
                             <span>Simulated Security Response Action</span>
                           </div>
-                          <span className="text-[10px] font-mono font-bold uppercase bg-[#8B5CF6]/15 text-[#A78BFA] px-2 py-0.5 rounded border border-[#8B5CF6]/30">
+                          <span className="text-[10px] font-mono font-bold uppercase bg-[#E8F0FE] text-[#155EEF] px-2 py-0.5 rounded border border-[#155EEF]">
                             Audited Execution Stub
                           </span>
                         </div>
-                        <p className="text-xs text-[#A8A29E] leading-relaxed">
+                        <p className="text-xs text-[#475569] leading-relaxed">
                           This security remediation action executes as a logged, audited no-op action exercising the complete human-in-the-loop approval and audit trail pipeline.
                         </p>
                       </div>
                     ) : (
-                      <div className="mt-4 rounded-lg border border-[#F5A623]/30 bg-[#0E0B14] p-4 space-y-2">
-                        <div className="flex items-center gap-2 text-xs font-mono font-semibold text-[#F5A623]">
-                          <AlertTriangle className="w-4 h-4 text-[#F5A623]" />
+                      <div className="mt-4 rounded-lg border border-[#B45309]/30 bg-[#F8FAFC] p-4 space-y-2">
+                        <div className="flex items-center gap-2 text-xs font-mono font-semibold text-[#B45309]">
+                          <AlertTriangle className="w-4 h-4 text-[#B45309]" />
                           <span>No Automated Code Fix Available</span>
                         </div>
-                        <p className="text-xs text-[#6B6560] leading-relaxed">
+                        <p className="text-xs text-[#475569] leading-relaxed">
                           {decision.recommended_action?.fix_unavailable_reason ||
                             'Automated code patch generation was skipped because verified file content was not available or manual review is required.'}
                         </p>
@@ -836,12 +836,12 @@ export default function IncidentDetailPage() {
                     )}
 
                   {decision.recommended_action.rollback_plan && (
-                    <details className="rounded-lg border border-[#E8E2D9]/15 bg-[#0E0B14] p-3 text-xs">
-                      <summary className="cursor-pointer font-semibold text-[#F5A623] flex items-center gap-2">
+                    <details className="rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] p-3 text-xs">
+                      <summary className="cursor-pointer font-semibold text-[#B45309] flex items-center gap-2">
                         <RotateCcw className="w-3.5 h-3.5" />
                         <span>Automated Rollback Strategy</span>
                       </summary>
-                      <p className="mt-2 text-[#6B6560] font-mono pl-5">
+                      <p className="mt-2 text-[#475569] font-mono pl-5">
                         {decision.recommended_action.rollback_plan}
                       </p>
                     </details>
@@ -850,7 +850,7 @@ export default function IncidentDetailPage() {
 
                 {/* Action Approval Controls */}
                 {activeAction && (
-                  <div className="pt-4 border-t border-[#E8E2D9]/10">
+                  <div className="pt-4 border-t border-[#E2E8F0]">
                     <ActionControls
                       incidentId={incident.id}
                       action={activeAction}
@@ -874,26 +874,26 @@ export default function IncidentDetailPage() {
           <div className="lg:col-span-4 space-y-8">
             {/* Impact Assessment */}
             {impact ? (
-              <div className="rounded-xl border border-[#E8E2D9]/15 bg-[#151121] p-6 space-y-6">
+              <div className="rounded-xl border border-[#CBD5E1] bg-white p-6 space-y-6">
                 {/* Section header */}
-                <h2 className={tx('sectionHeader', 'text-[#FAF7F2] flex items-center gap-2')}>
-                  <Activity className="w-4 h-4 text-[#F5A623]" />
+                <h2 className={tx('sectionHeader', 'text-[#0F172A] flex items-center gap-2')}>
+                  <Activity className="w-4 h-4 text-[#B45309]" />
                   <span>Impact & Blast Radius</span>
                 </h2>
 
                 {/* ── Threat Risk Score + Severity badge row ── */}
                 {/* Mirrors the RCA confidence-arc pattern: arc left, label/badge right */}
-                <div className="flex items-center gap-5 rounded-lg border border-[#E8E2D9]/10 bg-[#0E0B14] px-4 py-3">
+                <div className="flex items-center gap-5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3">
                   <ThreatRiskArc score={impact.risk_score ?? 0} />
                   <div className="space-y-2 flex-1 min-w-0">
-                    <p className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[#6B6560]">
+                    <p className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[#475569]">
                       Threat Risk Score
                     </p>
-                    <p className="text-xs font-mono text-[#E8E2D9]/70 leading-relaxed">
+                    <p className="text-xs font-mono text-[#475569]/70 leading-relaxed">
                       Composite of blast radius, severity, affected users &amp; signal confidence
                     </p>
                     <div className="flex items-center gap-2 pt-1 flex-wrap">
-                      <span className="text-[10px] font-mono text-[#6B6560] uppercase">Severity:</span>
+                      <span className="text-[10px] font-mono text-[#475569] uppercase">Severity:</span>
                       <span className={`px-2 py-0.5 rounded text-xs font-mono font-bold border ${SEVERITY_META[impact.severity].badgeClass}`}>
                         {SEVERITY_META[impact.severity].label}
                       </span>
@@ -903,24 +903,24 @@ export default function IncidentDetailPage() {
 
                 <div className="space-y-4 text-xs font-mono">
                   <div>
-                    <span className="text-[#6B6560] uppercase block mb-1.5">Blast Radius Services</span>
+                    <span className="text-[#475569] uppercase block mb-1.5">Blast Radius Services</span>
                     <div className="flex flex-wrap gap-1.5">
                       {impact.blast_radius && impact.blast_radius.length > 0 ? (
                         impact.blast_radius.map((svc, i) => (
-                          <span key={i} className="rounded-md border border-[#8B5CF6]/40 bg-[#8B5CF6]/10 px-2.5 py-1 text-[#8B5CF6]">
+                          <span key={i} className="rounded-md border border-[#155EEF] bg-[#E8F0FE] px-2.5 py-1 text-[#155EEF]">
                             {svc}
                           </span>
                         ))
                       ) : (
-                        <span className="text-[#6B6560]">—</span>
+                        <span className="text-[#475569]">—</span>
                       )}
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-4 border-t border-b border-[#E8E2D9]/10 py-3">
+                  <div className="grid grid-cols-2 gap-4 border-t border-b border-[#E2E8F0] py-3">
                     <div>
-                      <span className="text-[#6B6560] uppercase block mb-1">Users Affected</span>
-                      <span className={tx('confidenceScore', 'text-[#FAF7F2]')}>
+                      <span className="text-[#475569] uppercase block mb-1">Users Affected</span>
+                      <span className={tx('confidenceScore', 'text-[#0F172A]')}>
                         {typeof impact.estimated_users_affected === 'number'
                           ? impact.estimated_users_affected.toLocaleString()
                           : '—'}
@@ -929,8 +929,8 @@ export default function IncidentDetailPage() {
                   </div>
 
                   <div>
-                    <span className="text-[#6B6560] uppercase block mb-1">Business Impact</span>
-                    <p className="text-[#E8E2D9] leading-relaxed font-sans">{impact.business_impact_notes || '—'}</p>
+                    <span className="text-[#475569] uppercase block mb-1">Business Impact</span>
+                    <p className="text-[#475569] leading-relaxed font-sans">{impact.business_impact_notes || '—'}</p>
                   </div>
                 </div>
               </div>
@@ -944,19 +944,19 @@ export default function IncidentDetailPage() {
 
             {/* Verification Section */}
             {verification && (
-              <div className="rounded-xl border border-[#E8E2D9]/15 bg-[#151121] p-6 space-y-6">
-                <div className="flex items-center justify-between border-b border-[#E8E2D9]/10 pb-3">
-                  <h2 className={tx('sectionHeader', 'text-[#FAF7F2] flex items-center gap-2')}>
-                    <ShieldCheck className="w-4 h-4 text-[#22C55E]" />
+              <div className="rounded-xl border border-[#CBD5E1] bg-white p-6 space-y-6">
+                <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+                  <h2 className={tx('sectionHeader', 'text-[#0F172A] flex items-center gap-2')}>
+                    <ShieldCheck className="w-4 h-4 text-[#15803D]" />
                     <span>Post-Fix Health Verification</span>
                   </h2>
                   <span
                     className={`px-2.5 py-0.5 rounded text-xs font-mono font-bold uppercase ${
                       verification.status === 'passed'
-                        ? 'bg-[#22C55E]/15 text-[#22C55E]'
+                        ? 'bg-[#DCFCE7] text-[#15803D]'
                         : verification.status === 'failed'
-                        ? 'bg-[#EF4444]/15 text-[#EF4444]'
-                        : 'bg-[#F5A623]/15 text-[#F5A623]'
+                        ? 'bg-[#FEE4E2] text-[#B42318]'
+                        : 'bg-[#B45309]/15 text-[#B45309]'
                     }`}
                   >
                     {verification.status}
@@ -965,16 +965,16 @@ export default function IncidentDetailPage() {
 
                 <div className="space-y-3">
                   {verification.checks.map((check, i) => (
-                    <div key={i} className="flex items-center justify-between rounded-lg border border-[#E8E2D9]/10 bg-[#0E0B14] p-3 text-xs font-mono">
+                    <div key={i} className="flex items-center justify-between rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs font-mono">
                       <div className="flex items-center gap-2">
                         {check.result === 'pass' ? (
-                          <CheckCircle2 className="w-4 h-4 text-[#22C55E]" />
+                          <CheckCircle2 className="w-4 h-4 text-[#15803D]" />
                         ) : (
-                          <XCircle className="w-4 h-4 text-[#EF4444]" />
+                          <XCircle className="w-4 h-4 text-[#B42318]" />
                         )}
-                        <span className="text-[#E8E2D9]">{check.name}</span>
+                        <span className="text-[#475569]">{check.name}</span>
                       </div>
-                      <span className="text-[#6B6560]">{check.value}</span>
+                      <span className="text-[#475569]">{check.value}</span>
                     </div>
                   ))}
                 </div>
@@ -990,48 +990,48 @@ export default function IncidentDetailPage() {
           to /incidents; on failure the real backend error is surfaced. */}
       {showDeleteConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-xl border border-[#EF4444]/30 bg-[#151121] p-6 shadow-2xl space-y-6">
-            <div className="flex items-center justify-between border-b border-[#E8E2D9]/10 pb-4">
+          <div className="w-full max-w-md rounded-xl border border-[#B42318] bg-white p-6 shadow-2xl space-y-6">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-4">
               <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10">
-                  <AlertTriangle className="h-5 w-5 text-[#EF4444]" />
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#B42318] bg-[#FEE4E2]">
+                  <AlertTriangle className="h-5 w-5 text-[#B42318]" />
                 </div>
-                <h3 className="text-sm font-semibold text-[#FAF7F2]">Delete this incident?</h3>
+                <h3 className="text-sm font-semibold text-[#0F172A]">Delete this incident?</h3>
               </div>
               <button
                 onClick={() => { setDeleteError(null); setShowDeleteConfirm(false); }}
-                className="text-[#6B6560] hover:text-[#FAF7F2] transition-colors"
+                className="text-[#475569] hover:text-[#0F172A] transition-colors"
                 disabled={deleting}
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <p className="text-sm text-[#E8E2D9] leading-relaxed">
+            <p className="text-sm text-[#475569] leading-relaxed">
               This permanently removes the incident and its investigation record
               from the system. This action cannot be undone.
             </p>
 
             {deleteError && (
-              <div className="flex items-start gap-2 rounded-lg border border-[#EF4444]/30 bg-[#EF4444]/10 p-3 text-xs font-mono text-[#EF4444]">
+              <div className="flex items-start gap-2 rounded-lg border border-[#B42318] bg-[#FEE4E2] p-3 text-xs font-mono text-[#B42318]">
                 <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                 <span>{deleteError}</span>
               </div>
             )}
 
-            <div className="flex justify-end gap-3 pt-4 border-t border-[#E8E2D9]/10">
+            <div className="flex justify-end gap-3 pt-4 border-t border-[#E2E8F0]">
               <button
                 type="button"
                 onClick={() => { setDeleteError(null); setShowDeleteConfirm(false); }}
                 disabled={deleting}
-                className="rounded-lg border border-[#E8E2D9]/15 px-4 py-2 text-xs font-semibold text-[#E8E2D9] hover:bg-[#E8E2D9]/5 disabled:opacity-50 transition-colors"
+                className="rounded-lg border border-[#CBD5E1] px-4 py-2 text-xs font-semibold text-[#475569] hover:bg-[#F1F5F9] disabled:opacity-50 transition-colors"
               >
                 Cancel
               </button>
               <button
                 onClick={handleDeleteIncident}
                 disabled={deleting}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#EF4444] px-5 py-2 text-xs font-semibold text-[#FAF7F2] hover:bg-[#EF4444]/90 disabled:opacity-50 transition-colors"
+                className="inline-flex items-center gap-2 rounded-lg bg-[#B42318] px-5 py-2 text-xs font-semibold text-white hover:bg-[#912018] disabled:opacity-50 transition-colors"
               >
                 {deleting ? (
                   <><RefreshCw className="h-3.5 w-3.5 animate-spin" /><span>Deleting…</span></>

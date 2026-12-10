@@ -11,7 +11,7 @@ import type { StageState } from './tokens';
  * stage, never fabricated forward progress.
  */
 const MARKER_STYLES: Record<StageState, string> = {
-  complete: 'border-violet-accent bg-violet-accent text-near-black',
+  complete: 'border-violet-accent bg-violet-accent text-white',
   active: 'border-violet-accent bg-violet-accent/15 text-violet-accent shadow-glow-violet',
   pending: 'border-warm-grey-700 bg-transparent text-warm-grey-600',
 };

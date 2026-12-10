@@ -182,12 +182,12 @@ def build_impact_view(
     incident: Incident,
     service_name: str = "",
     root_cause_data: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+) -> Optional[Dict[str, Any]]:
     """Return the impact read-model for an incident from real DB rows.
 
-    Uses a stored ``ImpactAssessment`` when present; otherwise derives a
-    conservative estimate from the incident severity. ``risk_score`` is always a
-    deterministic ``compute_risk_score()`` value (never LLM-produced).
+    Returns ``None`` when no ``ImpactAssessment`` row exists yet: the system must
+    never fabricate a blast radius or user count it did not measure. ``risk_score``
+    is always a deterministic ``compute_risk_score()`` value (never LLM-produced).
     """
     ia_row = db.execute(
         select(ImpactAssessment).where(
@@ -220,22 +220,9 @@ def build_impact_view(
             ),
         }
 
-    fallback_blast = [service_name] if service_name else ["demo-app"]
-    fallback_users = 1500 if incident.severity == "SEV1" else 300
-    return {
-        "blast_radius": fallback_blast,
-        "severity": incident.severity,
-        "estimated_users_affected": fallback_users,
-        "business_impact_notes": f"Potential service disruption affecting {service_name or 'target service'}.",
-        "risk_score": compute_risk_score(
-            blast_radius_services=fallback_blast,
-            severity=incident.severity,
-            estimated_users_affected=fallback_users,
-            confidence=rc_confidence,
-            correlated_events_count=0,
-            topology_missing=False,
-        ),
-    }
+    # No impact assessment has run. Return nothing rather than inventing a blast
+    # radius / user count; callers render an explicit "not computed" state.
+    return None
 
 
 def build_actions_view(
@@ -248,8 +235,8 @@ def build_actions_view(
 
     ``action_rows`` are the raw ORM rows (newest first) so callers that also need
     the recorded action plan (e.g. the decision view) do not re-query.
-    ``actions_list`` is the wire-format list; when no action has been generated
-    yet it contains a single incident-derived ``pending_approval`` placeholder.
+    ``actions_list`` is the wire-format list. It is empty when no action has been
+    generated yet: we never fabricate a placeholder an approver could click.
     """
     action_rows = db.execute(
         select(RemediationAction).where(
@@ -268,16 +255,6 @@ def build_actions_view(
         }
         for act in action_rows
     ]
-    if not actions_list:
-        actions_list = [
-            {
-                "id": f"act-{str(incident.id)[:8]}",
-                "incident_id": str(incident.id),
-                "name": f"Automated Remediation Fix: Restart {service_name or 'service'} and apply patch",
-                "risk_tier": "medium",
-                "status": "pending_approval",
-            }
-        ]
     return list(action_rows), actions_list
 
 
@@ -294,7 +271,7 @@ def build_decision_view(
     built from the latest recorded ``RemediationAction.action_plan`` when one
     exists, otherwise flagged as requiring manual investigation.
     """
-    svc_label = service_name or "demo-app"
+    svc_label = service_name or "the affected service"
 
     decision_confidence = _compute_confidence(
         incident.title, incident.description or "", incident.severity

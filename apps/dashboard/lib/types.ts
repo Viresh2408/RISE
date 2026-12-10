@@ -86,6 +86,15 @@ export interface MonitoringStatusDTO {
   severity_breakdown: Record<string, number>;
 }
 
+export interface ProjectNarrativeDTO {
+  status: 'none' | 'cached' | 'stale' | 'generated';
+  narrative: string | null;
+  observations: string[];
+  input_hash: string | null;
+  generated_at: string | null;
+  stale: boolean;
+}
+
 export interface SecretRefDTO {
   id: string;
   project_id: string;
@@ -243,10 +252,14 @@ export interface IncidentDetailDTO extends IncidentDTO {
 }
 
 export interface ActionApproveResponse {
-  status: 'approved';
-  execution_status: 'queued' | 'completed' | 'executed' | string;
+  status: 'approved' | 'requires_human' | 'failed';
+  execution_status: 'queued' | 'completed' | 'executed' | 'verified_success' | 'simulated_noop' | 'failed' | string;
   is_simulated?: boolean;
   action_type?: string;
+  environment?: string;
+  plan_hash?: string;
+  execution_log?: { message?: string; status?: string; [key: string]: unknown } | null;
+  verification_result?: { status?: string; details?: string; [key: string]: unknown } | null;
   message?: string;
   commit_sha?: string;
   commit_url?: string;

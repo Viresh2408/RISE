@@ -49,15 +49,15 @@ export function Navbar({ realtimeConnected }: { realtimeConnected?: boolean }) {
     exact ? pathname === href : pathname.startsWith(href);
 
   return (
-    <header className="sticky top-0 z-50 bg-[#0E0B14]/90 backdrop-blur-md border-b border-[#E8E2D9]/10">
+    <header className="sticky top-0 z-50 bg-white/90 backdrop-blur-md border-b border-[#E2E8F0]">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
         {/* Brand */}
         <div className="flex items-center space-x-6">
           <Link href="/" className="flex items-center space-x-3 group flex-shrink-0">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#4C2A85] text-[#FAF7F2] shadow-sm group-hover:bg-[#8B5CF6] transition-colors">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#155EEF] text-[#0F172A] shadow-sm group-hover:bg-[#155EEF] transition-colors">
               <Shield className="h-5 w-5" />
             </div>
-            <span className={tx('navLogo', 'text-[#FAF7F2]')}>
+            <span className={tx('navLogo', 'text-[#0F172A]')}>
               RISE
             </span>
           </Link>
@@ -74,8 +74,8 @@ export function Navbar({ realtimeConnected }: { realtimeConnected?: boolean }) {
                     'filterTab'
                   )} ${
                     active
-                      ? 'bg-[#8B5CF6]/15 text-[#8B5CF6] font-semibold border border-[#8B5CF6]/30'
-                      : 'text-[#6B6560] hover:text-[#FAF7F2] hover:bg-[#E8E2D9]/5'
+                      ? 'bg-[#E8F0FE] text-[#155EEF] font-semibold border border-[#155EEF]'
+                      : 'text-[#475569] hover:text-[#0F172A] hover:bg-[#F1F5F9]'
                   }`}
                 >
                   {Icon && <Icon className="w-3.5 h-3.5" />}
@@ -88,39 +88,47 @@ export function Navbar({ realtimeConnected }: { realtimeConnected?: boolean }) {
 
         {/* Right side */}
         <div className="flex items-center space-x-4">
-          {/* Live Status — desktop */}
-          <div className="hidden xl:flex items-center space-x-2 bg-[#151121] border border-[#E8E2D9]/10 px-3 py-1.5 rounded-full">
-            <span
-              className={`h-2 w-2 rounded-full ${
-                !statusKnown
-                  ? 'bg-[#6B6560]'
-                  : realtimeConnected
-                  ? 'bg-[#22C55E] animate-pulse'
-                  : 'bg-[#F5A623]'
-              }`}
-            />
-            <span className={tx('cardMeta', 'text-[#E8E2D9] uppercase font-mono')}>
-              {!statusKnown ? 'Live status —' : realtimeConnected ? 'Nominal Stream' : 'Polling'}
-            </span>
-          </div>
+          {/* Live Status — desktop. Only shown when a real connection signal
+              exists (the incidents console measures one); elsewhere the status
+              is genuinely unknown, so we omit the pill entirely instead of
+              surfacing a dangling "Live status —" placeholder. */}
+          {statusKnown && (
+            <div
+              className="hidden xl:flex items-center gap-2 rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5"
+              title={
+                realtimeConnected
+                  ? 'Realtime event stream connected'
+                  : 'Realtime disconnected — falling back to polling'
+              }
+            >
+              <span
+                className={`h-2 w-2 flex-shrink-0 rounded-full ${
+                  realtimeConnected ? 'bg-[#15803D] animate-pulse' : 'bg-[#B45309]'
+                }`}
+              />
+              <span className={tx('badge', 'text-[#475569]')}>
+                {realtimeConnected ? 'Live' : 'Polling'}
+              </span>
+            </div>
+          )}
 
           {session ? (
             <>
-              <div className="hidden sm:flex items-center space-x-3 border-r border-[#E8E2D9]/10 pr-4 text-xs font-mono">
-                <div className="flex items-center space-x-1.5 text-[#6B6560]">
-                  <Server className="h-3.5 w-3.5 text-[#8B5CF6]" />
-                  <span className="text-[#E8E2D9]">
+              <div className="hidden sm:flex items-center space-x-3 border-r border-[#E2E8F0] pr-4 text-xs font-mono">
+                <div className="flex items-center space-x-1.5 text-[#475569]">
+                  <Server className="h-3.5 w-3.5 text-[#155EEF]" />
+                  <span className="text-[#475569]">
                     {session.tenant_id ? `${session.tenant_id.substring(0, 8)}…` : 'dev-tenant'}
                   </span>
                 </div>
-                <div className="flex items-center space-x-1.5 rounded bg-[#4C2A85]/30 px-2.5 py-1 font-semibold text-[#8B5CF6] border border-[#8B5CF6]/30">
-                  <User className="h-3.5 w-3.5 text-[#F5A623]" />
+                <div className="flex items-center space-x-1.5 rounded bg-[#E8F0FE] px-2.5 py-1 font-semibold text-[#155EEF] border border-[#155EEF]">
+                  <User className="h-3.5 w-3.5 text-[#B45309]" />
                   <span className="capitalize">{primaryRole}</span>
                 </div>
               </div>
               <button
                 onClick={() => logout()}
-                className="flex items-center space-x-1.5 rounded-lg border border-[#EF4444]/30 bg-[#EF4444]/10 px-3 py-1.5 text-xs font-semibold text-[#EF4444] hover:bg-[#EF4444]/20 transition-colors"
+                className="flex items-center space-x-1.5 rounded-lg border border-[#B42318] bg-[#FEE4E2] px-3 py-1.5 text-xs font-semibold text-[#B42318] hover:bg-[#FEE4E2] transition-colors"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Sign Out</span>
@@ -130,13 +138,13 @@ export function Navbar({ realtimeConnected }: { realtimeConnected?: boolean }) {
             <div className="flex items-center space-x-3">
               <Link
                 href="/login"
-                className={tx('filterTab', 'text-[#E8E2D9] hover:text-[#8B5CF6] transition-colors')}
+                className={tx('filterTab', 'text-[#475569] hover:text-[#155EEF] transition-colors')}
               >
                 Sign In
               </Link>
               <Link
                 href="/incidents"
-                className="flex items-center space-x-1.5 rounded-lg bg-[#F5A623] px-4 py-1.5 text-xs font-semibold text-[#0E0B14] hover:bg-[#F5A623]/90 transition-colors"
+                className="flex items-center space-x-1.5 rounded-lg bg-[#B45309] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#92400E] transition-colors"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Console</span>
@@ -146,7 +154,7 @@ export function Navbar({ realtimeConnected }: { realtimeConnected?: boolean }) {
 
           {/* Mobile hamburger */}
           <button
-            className="lg:hidden text-[#6B6560] hover:text-[#FAF7F2] p-1"
+            className="lg:hidden text-[#475569] hover:text-[#0F172A] p-1"
             onClick={() => setMobileOpen(!mobileOpen)}
           >
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -156,7 +164,7 @@ export function Navbar({ realtimeConnected }: { realtimeConnected?: boolean }) {
 
       {/* Mobile Menu */}
       {mobileOpen && (
-        <div className="lg:hidden bg-[#0E0B14] border-t border-[#E8E2D9]/10 px-4 py-4 space-y-1">
+        <div className="lg:hidden bg-[#F8FAFC] border-t border-[#E2E8F0] px-4 py-4 space-y-1">
           {NAV_LINKS.map(({ href, label, icon: Icon, exact }) => {
             const active = isActive(href, exact);
             return (
@@ -168,8 +176,8 @@ export function Navbar({ realtimeConnected }: { realtimeConnected?: boolean }) {
                   'filterTab'
                 )} ${
                   active
-                    ? 'bg-[#8B5CF6]/15 text-[#8B5CF6] font-semibold border border-[#8B5CF6]/30'
-                    : 'text-[#6B6560] hover:text-[#FAF7F2] hover:bg-[#E8E2D9]/5'
+                    ? 'bg-[#E8F0FE] text-[#155EEF] font-semibold border border-[#155EEF]'
+                    : 'text-[#475569] hover:text-[#0F172A] hover:bg-[#F1F5F9]'
                 }`}
               >
                 {Icon && <Icon className="w-4 h-4" />}

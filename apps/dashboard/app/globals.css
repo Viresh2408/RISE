@@ -24,14 +24,14 @@
   --color-info:          #0369A1;
   --color-ai-violet:     #7C3AED;
 
-  --color-violet-primary: #4C2A85;
-  --color-violet-accent:  #8B5CF6;
-  --color-cream:          #FAF7F2;
-  --color-near-black:     #0E0B14;
-  --color-warm-grey-100:  #E8E2D9;
-  --color-warm-grey-600:  #6B6560;
-  --color-warm-grey-700:  #5A5550;
-  --color-amber-accent:   #F5A623;
+  --color-violet-primary: #155EEF;
+  --color-violet-accent:  #155EEF;
+  --color-cream:          #0F172A;
+  --color-near-black:     #0F172A;
+  --color-warm-grey-100:  #0F172A;
+  --color-warm-grey-600:  #475569;
+  --color-warm-grey-700:  #94A3B8;
+  --color-amber-accent:   #B45309;
 
   --color-sev1: #B42318;
   --color-sev2: #B45309;
@@ -59,14 +59,14 @@
 
   /* Channel-form (R G B) mirrors — consumed by Tailwind as
      rgb(var(--rise-*) / <alpha-value>) so opacity modifiers work. */
-  --rise-violet-primary: 76 42 133;
-  --rise-violet-accent: 139 92 246;
-  --rise-cream: 250 247 242;
-  --rise-near-black: 14 11 20;
-  --rise-warm-grey-100: 232 226 217;
-  --rise-warm-grey-600: 107 101 96;
-  --rise-warm-grey-700: 90 85 80;
-  --rise-amber-accent: 245 166 35;
+  --rise-violet-primary: 21 94 239;
+  --rise-violet-accent: 21 94 239;
+  --rise-cream: 15 23 42;
+  --rise-near-black: 15 23 42;
+  --rise-warm-grey-100: 15 23 42;
+  --rise-warm-grey-600: 71 85 105;
+  --rise-warm-grey-700: 148 163 184;
+  --rise-amber-accent: 180 83 9;
   --rise-sev1: 180 35 24;
   --rise-sev2: 180 83 9;
   --rise-sev3: 3 105 161;
@@ -114,13 +114,13 @@
 :root {
   --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   --elevation-0: none;
-  --elevation-1: 0 1px 2px rgba(6, 4, 12, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.03);
-  --elevation-2: 0 2px 6px rgba(6, 4, 12, 0.5), 0 1px 2px rgba(6, 4, 12, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  --elevation-3: 0 8px 24px rgba(6, 4, 12, 0.55), 0 2px 6px rgba(6, 4, 12, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  --elevation-4: 0 20px 48px rgba(6, 4, 12, 0.6), 0 6px 16px rgba(6, 4, 12, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --elevation-hover: 0 12px 32px rgba(6, 4, 12, 0.6), 0 3px 8px rgba(6, 4, 12, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --glow-violet: 0 0 0 1px rgba(139, 92, 246, 0.5), 0 8px 24px rgba(139, 92, 246, 0.18);
-  --glow-amber: 0 0 0 1px rgba(245, 166, 35, 0.5), 0 8px 24px rgba(245, 166, 35, 0.18);
+  --elevation-1: 0 1px 2px rgba(15, 23, 42, 0.08);
+  --elevation-2: 0 2px 6px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.06);
+  --elevation-3: 0 8px 24px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --elevation-4: 0 20px 48px rgba(15, 23, 42, 0.12), 0 6px 16px rgba(15, 23, 42, 0.08);
+  --elevation-hover: 0 12px 32px rgba(15, 23, 42, 0.12), 0 3px 8px rgba(15, 23, 42, 0.08);
+  --glow-violet: 0 0 0 1px rgba(21, 94, 239, 0.5), 0 8px 24px rgba(21, 94, 239, 0.18);
+  --glow-amber: 0 0 0 1px rgba(180, 83, 9, 0.5), 0 8px 24px rgba(180, 83, 9, 0.18);
 
   --motion-fast: 120ms;
   --motion-base: 200ms;
@@ -139,21 +139,21 @@
    both modes; later phases can activate it via [data-theme="day"].
    ===================================================== */
 :root[data-theme="day"] {
-  --surface-0: #FAF7F2;
+  --surface-0: #F8FAFC;
   --surface-1: #FFFFFF;
-  --surface-2: #F4EFE8;
-  --surface-3: #EDE6DC;
-  --surface-4: #E4DACC;
-  --text-primary: #1F1B17;
-  --text-secondary: #4A4551;
-  --text-muted: #7B7482;
-  --rise-border-subtle: rgba(31, 27, 23, 0.06);
-  --rise-border: rgba(31, 27, 23, 0.12);
+  --surface-2: #E8F0FE;
+  --surface-3: #E2E8F0;
+  --surface-4: #CBD5E1;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #475569;
+  --rise-border-subtle: rgba(15, 23, 42, 0.06);
+  --rise-border: rgba(15, 23, 42, 0.12);
   --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.6);
-  --elevation-1: 0 1px 2px rgba(31, 27, 23, 0.08);
-  --elevation-2: 0 2px 6px rgba(31, 27, 23, 0.08), 0 1px 2px rgba(31, 27, 23, 0.06);
-  --elevation-3: 0 8px 24px rgba(31, 27, 23, 0.10), 0 2px 6px rgba(31, 27, 23, 0.06);
-  --elevation-4: 0 20px 48px rgba(31, 27, 23, 0.12), 0 6px 16px rgba(31, 27, 23, 0.08);
+  --elevation-1: 0 1px 2px rgba(15, 23, 42, 0.08);
+  --elevation-2: 0 2px 6px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.06);
+  --elevation-3: 0 8px 24px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --elevation-4: 0 20px 48px rgba(15, 23, 42, 0.12), 0 6px 16px rgba(15, 23, 42, 0.08);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -166,8 +166,8 @@
 }
 
 body {
-  background-color: var(--color-near-black);
-  color: var(--color-cream);
+  background-color: var(--color-page-bg);
+  color: var(--color-text);
   min-height: 100vh;
   margin: 0;
   overflow-x: hidden;
@@ -179,11 +179,11 @@ body {
    ===================================================== */
 
 .antigravity-hero {
-  background: radial-gradient(circle at 50% 20%, rgba(139, 92, 246, 0.18) 0%, rgba(14, 11, 20, 0.95) 70%);
+  background: radial-gradient(circle at 50% 20%, rgba(21, 94, 239, 0.12) 0%, rgba(248, 250, 252, 0.95) 70%);
 }
 
 .marketing-hero-bg {
-  background-color: #FAF7F2;
+  background-color: #F8FAFC;
 }
 
 /* =====================================================
@@ -231,7 +231,7 @@ body {
    ===================================================== */
 
 .bg-grid-pattern {
-  background-image: radial-gradient(rgba(204, 195, 210, 0.1) 1px, transparent 1px);
+  background-image: radial-gradient(rgba(71, 85, 105, 0.12) 1px, transparent 1px);
   background-size: 24px 24px;
 }
 
@@ -300,7 +300,7 @@ body {
    ===================================================== */
 
 .hero-orb {
-  background: radial-gradient(circle, rgba(76, 42, 133, 0.15) 0%, transparent 70%);
+  background: radial-gradient(circle, rgba(21, 94, 239, 0.12) 0%, transparent 70%);
   pointer-events: none;
 }
 
@@ -338,16 +338,16 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #0E0B14;
+  background: #F1F5F9;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #282138;
+  background: #CBD5E1;
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #41365b;
+  background: #94A3B8;
 }
 
 /* =====================================================

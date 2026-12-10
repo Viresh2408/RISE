@@ -33,11 +33,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from db.models import (
+    AgentRun,
     AgentStepResult,
     Comment,
     Evidence,
     ImpactAssessment,
     Incident,
+    IncidentEvent,
+    Project,
     RemediationAction,
     RootCause,
     Service,
@@ -55,9 +58,10 @@ from schemas import (
     ReinvestigateResponse,
 )
 from schemas.agent_state import compute_risk_score
-from apps.api.src.deps import get_db, require_role, UserContext
+from apps.api.src.deps import get_db, get_redis_client, require_role, UserContext
 from apps.api.src.middleware.audit import write_audit_event
 from apps.api.src.middleware.envelope import build_meta, build_response
+from apps.api.src.services.ingestion.dlq import publish_event
 
 logger = logging.getLogger(__name__)
 
@@ -221,6 +225,28 @@ def _resolve_service(
         db.add(svc)
         db.flush()  # assigns svc.id without committing
     return svc
+
+
+def _resolve_project_for_incident(
+    db: Session,
+    tenant_id: uuid.UUID,
+    svc: Service,
+) -> Optional[uuid.UUID]:
+    """Bind a manually created incident to a project, honestly.
+
+    Prefer the service's project; otherwise adopt the tenant's sole project.
+    A tenant with several projects (or none) yields ``None`` rather than
+    guessing — the incident stays project-less and downstream validation treats
+    it as the documented pre-project contract.
+    """
+    if svc.project_id is not None:
+        return svc.project_id
+    rows = db.execute(
+        select(Project).where(Project.tenant_id == tenant_id)
+    ).scalars().all()
+    if len(rows) == 1:
+        return rows[0].id
+    return None
 
 
 # ── Cursor helpers (opaque base64-encoded ISO timestamp) ──────────────────────
@@ -554,24 +580,9 @@ async def get_incident(
             ),
         }
     else:
-        # Synthetic fallback — no agent run yet for this incident
-        fallback_blast = [service_name] if service_name else ["demo-app"]
-        fallback_users = 1500 if incident.severity == "SEV1" else 300
-        fallback_score = compute_risk_score(
-                blast_radius_services=fallback_blast,
-                severity=incident.severity,
-                estimated_users_affected=fallback_users,
-                confidence=float((root_cause_data or {}).get("confidence") or 0.5),
-            correlated_events_count=0,
-            topology_missing=False,
-        )
-        impact_data = {
-            "blast_radius": fallback_blast,
-            "severity": incident.severity,
-            "estimated_users_affected": fallback_users,
-            "business_impact_notes": f"Potential service disruption affecting {service_name or 'target service'}.",
-            "risk_score": fallback_score,
-        }
+        # Honest empty: no impact assessment has run. Never fabricate blast radius
+        # or user counts; the detail page renders an explicit "not computed" state.
+        impact_data = None
 
     # Fetch Remediation Actions
     action_rows = db.execute(
@@ -591,19 +602,13 @@ async def get_incident(
         }
         for act in action_rows
     ]
-    if not actions_list:
-        actions_list = [
-            {
-                "id": f"act-{str(incident.id)[:8]}",
-                "incident_id": str(incident.id),
-                "name": f"Automated Remediation Fix: Restart {service_name or 'service'} and apply patch",
-                "risk_tier": "medium",
-                "status": "pending_approval",
-            }
-        ]
+    # No real RemediationAction rows means no approvable action exists yet. Do not
+    # invent a placeholder with a non-UUID id — approve/reject would 404 on it.
+
+
 
     # Construct Decision Data from actual recorded ActionPlan if available
-    svc_label = service_name or "demo-app"
+    svc_label = service_name or "the affected service"
 
     # Compute confidence from real incident error signals
     decision_confidence = _compute_confidence(
@@ -741,15 +746,19 @@ async def create_incident(
 
     # Resolve or auto-create the service (is_auto_created=True if new)
     svc = _resolve_service(db, tenant_id, req.affected_service)
+    project_id = _resolve_project_for_incident(db, tenant_id, svc)
 
     incident = Incident(
         tenant_id=tenant_id,
+        project_id=project_id,
         title=req.title,
         description=req.description,
         status="open",
         severity=req.severity,
         affected_service_id=svc.id,
     )
+    if project_id is not None and svc.project_id is None:
+        svc.project_id = project_id
     db.add(incident)
     db.flush()  # populates incident.id, incident.created_at, incident.updated_at
 
@@ -780,9 +789,11 @@ async def reinvestigate_incident(
     incident_id: str,
     user: UserContext = Depends(require_role("engineer")),
     db: Session = Depends(get_db),
+    redis_client: Any = Depends(get_redis_client),
 ):
     tenant_id = _parse_uuid(user.tenant_id)
     inc_uuid = _parse_uuid(incident_id)
+    actor = f"user:{user.user_id}"
 
     incident = db.execute(
         select(Incident).where(
@@ -797,11 +808,76 @@ async def reinvestigate_incident(
             detail={"code": "NOT_FOUND", "message": f"Incident {incident_id} not found", "details": {}},
         )
 
-    # Stub: full Celery dispatch is a follow-up task.
-    # No state mutation → no audit event required.
-    placeholder_run_id = str(uuid.uuid4())
+    svc_name = ""
+    if incident.affected_service_id:
+        svc = db.execute(
+            select(Service).where(
+                Service.id == incident.affected_service_id,
+                Service.tenant_id == tenant_id,
+            )
+        ).scalar_one_or_none()
+        if svc is not None:
+            svc_name = svc.name
+
+    now = datetime.now(timezone.utc)
+    event_id = uuid.uuid4()
+    run_id = uuid.uuid4()
+
+    event_row = IncidentEvent(
+        id=event_id,
+        tenant_id=tenant_id,
+        incident_id=inc_uuid,
+        source="manual",
+        raw_payload={
+            "trigger": "reinvestigate",
+            "requested_by": user.user_id,
+            "incident_id": str(inc_uuid),
+        },
+        occurred_at=now,
+    )
+    agent_run = AgentRun(
+        id=run_id,
+        tenant_id=tenant_id,
+        incident_id=inc_uuid,
+        trigger_type="manual_reinvestigate",
+        status="queued",
+        started_at=now,
+    )
+    db.add(event_row)
+    db.add(agent_run)
+    db.flush()
+
+    write_audit_event(
+        db,
+        actor=actor,
+        tenant_id=tenant_id,
+        action="incident.reinvestigate_queued",
+        incident_id=inc_uuid,
+        after_state={
+            "agent_run_id": str(run_id),
+            "event_id": str(event_id),
+            "trigger_type": "manual_reinvestigate",
+            "status": "queued",
+        },
+    )
+    db.commit()
+
+    if redis_client is not None:
+        publish_event(
+            redis_client,
+            event_id=str(event_id),
+            incident_id=str(inc_uuid),
+            tenant_id=str(tenant_id),
+            project_id=str(incident.project_id) if incident.project_id else None,
+            source="manual",
+            event_type="reinvestigate",
+            resource_id=svc_name or str(inc_uuid),
+            severity_hint=incident.severity or "SEV2",
+            agent_run_id=str(run_id),
+        )
+
     res = ReinvestigateResponse(
-        agent_run_id=placeholder_run_id,
+        agent_run_id=str(run_id),
         status="queued",
     ).model_dump()
     return build_response(data=res, status_code=202)

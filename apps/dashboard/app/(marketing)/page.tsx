@@ -36,8 +36,8 @@ const MarketingThreeHero = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="w-full h-full flex items-center justify-center bg-[#0E0B14] rounded-xl border border-[#E8E2D9]/10">
-        <div className="w-32 h-32 rounded-full bg-[#8B5CF6]/20 animate-pulse blur-xl" />
+      <div className="w-full h-full flex items-center justify-center bg-[#F8FAFC] rounded-xl border border-[#E2E8F0]">
+        <div className="w-32 h-32 rounded-full bg-[#E8F0FE] animate-pulse blur-xl" />
       </div>
     ),
   }
@@ -48,26 +48,26 @@ const MarketingThreeHero = dynamic(
 ──────────────────────────────────────────────────────────────────── */
 function MarketingNav() {
   return (
-    <nav className="fixed top-0 w-full z-50 bg-[#0E0B14]/90 backdrop-blur-md border-b border-[#E8E2D9]/10">
+    <nav className="fixed top-0 w-full z-50 bg-white/90 backdrop-blur-md border-b border-[#E2E8F0]">
       <div className="flex justify-between items-center max-w-7xl mx-auto px-4 md:px-16 py-4">
-        <Link href="/" className={tx('navLogo', 'text-[#FAF7F2] hover:text-[#8B5CF6] transition-colors')}>
+        <Link href="/" className={tx('navLogo', 'text-[#0F172A] hover:text-[#155EEF] transition-colors')}>
           RISE
         </Link>
 
-        <div className="hidden md:flex items-center gap-8 text-sm font-medium text-[#6B6560]">
-          <a href="#problem" className="hover:text-[#FAF7F2] transition-colors">
+        <div className="hidden md:flex items-center gap-8 text-sm font-medium text-[#475569]">
+          <a href="#problem" className="hover:text-[#0F172A] transition-colors">
             Problem
           </a>
-          <a href="#how-it-works" className="hover:text-[#FAF7F2] transition-colors">
+          <a href="#how-it-works" className="hover:text-[#0F172A] transition-colors">
             How it Works
           </a>
-          <a href="#architecture" className="hover:text-[#FAF7F2] transition-colors">
+          <a href="#architecture" className="hover:text-[#0F172A] transition-colors">
             Architecture
           </a>
-          <a href="#metrics" className="hover:text-[#FAF7F2] transition-colors">
+          <a href="#metrics" className="hover:text-[#0F172A] transition-colors">
             Safety
           </a>
-          <a href="#stack" className="hover:text-[#FAF7F2] transition-colors">
+          <a href="#stack" className="hover:text-[#0F172A] transition-colors">
             Tech Stack
           </a>
         </div>
@@ -75,13 +75,13 @@ function MarketingNav() {
         <div className="flex items-center gap-4">
           <Link
             href="/login"
-            className={tx('filterTab', 'text-[#E8E2D9] hover:text-[#8B5CF6] transition-colors hidden sm:block')}
+            className={tx('filterTab', 'text-[#475569] hover:text-[#155EEF] transition-colors hidden sm:block')}
           >
             Sign In
           </Link>
           <Link
             href="/incidents"
-            className="inline-flex items-center gap-2 rounded-lg bg-[#F5A623] px-5 py-2.5 text-sm font-semibold text-[#0E0B14] hover:bg-[#F5A623]/90 transition-all duration-200 shadow-lg shadow-[#F5A623]/10"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#B45309] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#92400E] transition-all duration-200 shadow-lg shadow-[#B45309]/10"
           >
             <span>Console</span>
             <ArrowRight className="h-4 w-4" />
@@ -97,7 +97,7 @@ function MarketingNav() {
 ──────────────────────────────────────────────────────────────────── */
 export default function MarketingLandingPage() {
   return (
-    <div className="min-h-screen bg-[#0E0B14] text-[#FAF7F2] overflow-x-hidden">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] overflow-x-hidden">
       <MarketingNav />
 
       <main className="pt-20">
@@ -108,22 +108,22 @@ export default function MarketingLandingPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center w-full">
             {/* Left text column */}
             <div className="col-span-1 lg:col-span-7 space-y-8">
-              <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-[#4C2A85]/30 border border-[#8B5CF6]/30 text-[#8B5CF6]">
+              <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-[#E8F0FE] border border-[#155EEF] text-[#155EEF]">
                 <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#22C55E] opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-[#22C55E]"></span>
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#15803D] opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-[#15803D]"></span>
                 </span>
-                <span className={tx('cardMeta', 'text-[#FAF7F2] font-semibold uppercase tracking-wider')}>
+                <span className={tx('cardMeta', 'text-[#0F172A] font-semibold uppercase tracking-wider')}>
                   Autonomous Incident Remediation System
                 </span>
               </div>
 
-              <h1 className={tx('heroHeadline', 'text-[#FAF7F2]')}>
+              <h1 className={tx('heroHeadline', 'text-[#0F172A]')}>
                 It was fixed while <br className="hidden sm:block" />
                 you were asleep.
               </h1>
 
-              <p className={tx('heroSubhead', 'text-[#E8E2D9]/85')}>
+              <p className={tx('heroSubhead', 'text-[#475569]/85')}>
                 RISE is an AI-powered multi-agent first responder that continuously monitors, diagnoses root cause with evidence, and safely resolves production incidents.
               </p>
 
@@ -132,7 +132,7 @@ export default function MarketingLandingPage() {
                   href="/incidents"
                   className={tx(
                     'ctaButton',
-                    'inline-flex items-center justify-center gap-2.5 rounded-lg bg-[#F5A623] px-7 py-3.5 text-[#0E0B14] hover:bg-[#F5A623]/90 transition-all duration-200 shadow-xl shadow-[#F5A623]/15'
+                    'inline-flex items-center justify-center gap-2.5 rounded-lg bg-[#B45309] px-7 py-3.5 text-white hover:bg-[#92400E] transition-all duration-200 shadow-xl shadow-[#B45309]/15'
                   )}
                 >
                   <span>Launch Operations Console</span>
@@ -143,7 +143,7 @@ export default function MarketingLandingPage() {
                   href="#how-it-works"
                   className={tx(
                     'ctaButton',
-                    'inline-flex items-center justify-center rounded-lg border border-[#E8E2D9]/20 bg-[#151121]/60 px-7 py-3.5 text-[#FAF7F2] hover:bg-[#E8E2D9]/10 transition-all duration-200'
+                    'inline-flex items-center justify-center rounded-lg border border-[#CBD5E1] bg-white/60 px-7 py-3.5 text-[#0F172A] hover:bg-[#E2E8F0] transition-all duration-200'
                   )}
                 >
                   Explore How it Works
@@ -161,17 +161,17 @@ export default function MarketingLandingPage() {
         {/* ══════════════════════════════════════════════════════
             SECTION B — PROBLEM STATEMENT (Dark: near-black)
         ══════════════════════════════════════════════════════ */}
-        <section id="problem" className="py-20 md:py-28 bg-[#151121]/80 border-y border-[#E8E2D9]/10 px-4 md:px-16">
+        <section id="problem" className="py-20 md:py-28 bg-white/80 border-y border-[#E2E8F0] px-4 md:px-16">
           <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
             {/* Text left-aligned */}
             <div className="lg:col-span-6 space-y-6">
-              <span className={tx('badge', 'text-[#8B5CF6]')}>
+              <span className={tx('badge', 'text-[#155EEF]')}>
                 The On-Call Problem
               </span>
-              <h2 className={tx('sectionHeadline', 'text-[#FAF7F2]')}>
+              <h2 className={tx('sectionHeadline', 'text-[#0F172A]')}>
                 Engineering is stressed. Alerts fragment focus.
               </h2>
-              <p className={tx('bodyProse', 'text-[#E8E2D9]/80')}>
+              <p className={tx('bodyProse', 'text-[#475569]/80')}>
                 Traditional incident response is manual, fragmented, and slow. Issues trigger pages in the middle of the night, forcing engineers to manually grep logs, pull metric graphs, correlate GitHub commits, and guess root causes under immense pressure.
               </p>
               <div className="space-y-3 pt-2">
@@ -180,8 +180,8 @@ export default function MarketingLandingPage() {
                   'Context scattered across CloudWatch, GitHub, K8s, and Slack',
                   'Alert fatigue destroying engineering velocity and sleep',
                 ].map((item, idx) => (
-                  <div key={idx} className="flex items-center gap-3 text-sm text-[#E8E2D9]">
-                    <CheckCircle2 className="h-4 w-4 text-[#EF4444] flex-shrink-0" />
+                  <div key={idx} className="flex items-center gap-3 text-sm text-[#475569]">
+                    <CheckCircle2 className="h-4 w-4 text-[#B42318] flex-shrink-0" />
                     <span>{item}</span>
                   </div>
                 ))}
@@ -189,20 +189,20 @@ export default function MarketingLandingPage() {
             </div>
 
             {/* Mockup right */}
-            <div className="lg:col-span-6 rounded-xl border border-[#E8E2D9]/15 bg-[#0E0B14] p-6 shadow-2xl space-y-4">
-              <div className="flex items-center justify-between border-b border-[#E8E2D9]/10 pb-3">
+            <div className="lg:col-span-6 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] p-6 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
                 <div className="flex items-center gap-2">
-                  <Terminal className="h-4 w-4 text-[#8B5CF6]" />
-                  <span className={tx('cardMeta', 'text-[#FAF7F2] font-mono')}>incident_event_stream.log</span>
+                  <Terminal className="h-4 w-4 text-[#155EEF]" />
+                  <span className={tx('cardMeta', 'text-[#0F172A] font-mono')}>incident_event_stream.log</span>
                 </div>
-                <span className="text-[11px] font-mono text-[#EF4444] bg-[#EF4444]/15 px-2 py-0.5 rounded">SEV1 ALERT</span>
+                <span className="text-[11px] font-mono text-[#B42318] bg-[#FEE4E2] px-2 py-0.5 rounded">SEV1 ALERT</span>
               </div>
-              <div className="space-y-2 font-mono text-xs text-[#E8E2D9]/70">
-                <p className="text-[#EF4444]">[02:14:03] CRITICAL: DB_CONNECTION_POOL_EXHAUSTED (auth-service)</p>
-                <p className="text-[#6B6560]">[02:14:04] Dispatching PagerDuty alert to on-call engineer...</p>
-                <p className="text-[#F5A623]">[02:14:12] RISE Agent Intercepted: Initiating context ingestion</p>
-                <p className="text-[#8B5CF6]">[02:14:30] Root Cause Identified: High idle connection leak in commit #a8f3b</p>
-                <p className="text-[#22C55E]">[02:15:02] Autonomous Scaling & Pool Reset Applied. Verification PASSED.</p>
+              <div className="space-y-2 font-mono text-xs text-[#475569]/70">
+                <p className="text-[#B42318]">[02:14:03] CRITICAL: DB_CONNECTION_POOL_EXHAUSTED (auth-service)</p>
+                <p className="text-[#475569]">[02:14:04] Dispatching PagerDuty alert to on-call engineer...</p>
+                <p className="text-[#B45309]">[02:14:12] RISE Agent Intercepted: Initiating context ingestion</p>
+                <p className="text-[#155EEF]">[02:14:30] Root Cause Identified: High idle connection leak in commit #a8f3b</p>
+                <p className="text-[#15803D]">[02:15:02] Autonomous Scaling & Pool Reset Applied. Verification PASSED.</p>
               </div>
             </div>
           </div>
@@ -211,16 +211,16 @@ export default function MarketingLandingPage() {
         {/* ══════════════════════════════════════════════════════
             SECTION C — HOW IT WORKS (Light: cream background)
         ══════════════════════════════════════════════════════ */}
-        <section id="how-it-works" className="py-20 md:py-28 bg-[#FAF7F2] text-[#0E0B14] px-4 md:px-16">
+        <section id="how-it-works" className="py-20 md:py-28 bg-[#F8FAFC] text-[#0F172A] px-4 md:px-16">
           <div className="max-w-7xl mx-auto space-y-16">
             <div className="space-y-4 max-w-2xl">
-              <span className={tx('badge', 'text-[#4C2A85]')}>
+              <span className={tx('badge', 'text-[#155EEF]')}>
                 Autonomous Lifecycle
               </span>
-              <h2 className={tx('sectionHeadline', 'text-[#0E0B14]')}>
+              <h2 className={tx('sectionHeadline', 'text-[#0F172A]')}>
                 How RISE Resolves Incidents
               </h2>
-              <p className={tx('sectionSubhead', 'text-[#5A5550]')}>
+              <p className={tx('sectionSubhead', 'text-[#475569]')}>
                 A 6-stage automated pipeline executed seamlessly on every alert.
               </p>
             </div>
@@ -241,16 +241,16 @@ export default function MarketingLandingPage() {
                   whileInView={{ opacity: 1, y: 0 }}
                   viewport={{ once: true }}
                   transition={{ duration: 0.4 }}
-                  className="rounded-xl border border-[#E8E2D9] bg-white p-6 shadow-sm hover:shadow-md transition-all duration-200 space-y-4"
+                  className="rounded-xl border border-[#CBD5E1] bg-white p-6 shadow-sm hover:shadow-md transition-all duration-200 space-y-4"
                 >
                   <div className="flex items-center justify-between">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#4C2A85]/10 text-[#4C2A85]">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#E8F0FE] text-[#155EEF]">
                       <Icon className="h-5 w-5" />
                     </div>
-                    <span className="font-mono text-xs font-bold text-[#6B6560]">{stage}</span>
+                    <span className="font-mono text-xs font-bold text-[#475569]">{stage}</span>
                   </div>
-                  <h3 className={tx('cardTitle', 'text-[#0E0B14]')}>{title}</h3>
-                  <p className={tx('cardSummary', 'text-[#5A5550]')}>{desc}</p>
+                  <h3 className={tx('cardTitle', 'text-[#0F172A]')}>{title}</h3>
+                  <p className={tx('cardSummary', 'text-[#475569]')}>{desc}</p>
                 </motion.div>
               ))}
             </div>
@@ -260,16 +260,16 @@ export default function MarketingLandingPage() {
         {/* ══════════════════════════════════════════════════════
             SECTION D — ARCHITECTURE HIGHLIGHT (Dark: near-black)
         ══════════════════════════════════════════════════════ */}
-        <section id="architecture" className="py-20 md:py-28 bg-[#0E0B14] px-4 md:px-16 border-t border-[#E8E2D9]/10">
+        <section id="architecture" className="py-20 md:py-28 bg-[#F8FAFC] px-4 md:px-16 border-t border-[#E2E8F0]">
           <div className="max-w-7xl mx-auto space-y-12">
             <div className="space-y-4 max-w-2xl">
-              <span className={tx('badge', 'text-[#8B5CF6]')}>
+              <span className={tx('badge', 'text-[#155EEF]')}>
                 Multi-Agent System
               </span>
-              <h2 className={tx('sectionHeadline', 'text-[#FAF7F2]')}>
+              <h2 className={tx('sectionHeadline', 'text-[#0F172A]')}>
                 Engineered for Safety & Precision
               </h2>
-              <p className={tx('sectionSubhead', 'text-[#6B6560]')}>
+              <p className={tx('sectionSubhead', 'text-[#475569]')}>
                 Decoupled specialized agents coordinate through LangGraph orchestration.
               </p>
             </div>
@@ -281,12 +281,12 @@ export default function MarketingLandingPage() {
                 { title: 'Root Cause Agent', role: 'Generates RCA with evidence links', icon: Cpu },
                 { title: 'Execution Agent', role: 'Dispatches safe tool calls & fixes', icon: GitBranch },
               ].map(({ title, role, icon: Icon }, idx) => (
-                <div key={idx} className="rounded-xl border border-[#E8E2D9]/15 bg-[#151121] p-6 space-y-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#4C2A85]/30 text-[#8B5CF6]">
+                <div key={idx} className="rounded-xl border border-[#CBD5E1] bg-white p-6 space-y-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#E8F0FE] text-[#155EEF]">
                     <Icon className="h-5 w-5" />
                   </div>
-                  <h3 className={tx('cardTitle', 'text-[#FAF7F2]')}>{title}</h3>
-                  <p className={tx('cardSummary', 'text-[#6B6560]')}>{role}</p>
+                  <h3 className={tx('cardTitle', 'text-[#0F172A]')}>{title}</h3>
+                  <p className={tx('cardSummary', 'text-[#475569]')}>{role}</p>
                 </div>
               ))}
             </div>
@@ -296,16 +296,16 @@ export default function MarketingLandingPage() {
         {/* ══════════════════════════════════════════════════════
             SECTION E — SAFETY GUARANTEES (Light: cream background)
         ══════════════════════════════════════════════════════ */}
-        <section id="metrics" className="py-20 md:py-28 bg-[#FAF7F2] text-[#0E0B14] px-4 md:px-16 border-t border-[#E8E2D9]">
+        <section id="metrics" className="py-20 md:py-28 bg-[#F8FAFC] text-[#0F172A] px-4 md:px-16 border-t border-[#CBD5E1]">
           <div className="max-w-7xl mx-auto space-y-12">
             <div className="space-y-4 max-w-xl">
-              <span className={tx('badge', 'text-[#4C2A85] bg-[#4C2A85]/10 px-3 py-1 rounded-full border border-[#4C2A85]/20')}>
+              <span className={tx('badge', 'text-[#155EEF] bg-[#E8F0FE] px-3 py-1 rounded-full border border-[#155EEF]')}>
                 Safety by Construction
               </span>
-              <h2 className={tx('sectionHeadline', 'text-[#0E0B14]')}>
+              <h2 className={tx('sectionHeadline', 'text-[#0F172A]')}>
                 Never More Confident Than the Evidence
               </h2>
-              <p className={tx('sectionSubhead', 'text-[#5A5550]')}>
+              <p className={tx('sectionSubhead', 'text-[#475569]')}>
                 RISE is engineered so the system is never more confident than the evidence supports — grounded diagnosis, policy-gated action, and independent verification on every incident.
               </p>
             </div>
@@ -336,17 +336,17 @@ export default function MarketingLandingPage() {
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true }}
                     transition={{ duration: 0.4, delay: idx * 0.1 }}
-                    className="rounded-xl border border-[#E8E2D9] bg-white p-6 sm:p-8 space-y-3 text-center shadow-sm hover:shadow-lg hover:border-[#8B5CF6]/40 transition-all duration-300 overflow-hidden group"
+                    className="rounded-xl border border-[#CBD5E1] bg-white p-6 sm:p-8 space-y-3 text-center shadow-sm hover:shadow-lg hover:border-[#155EEF] transition-all duration-300 overflow-hidden group"
                   >
                     <div className="flex justify-center">
-                      <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#4C2A85]/20 bg-[#4C2A85]/10 group-hover:scale-105 transition-transform duration-300">
-                        <Icon className="h-6 w-6 text-[#8B5CF6]" />
+                      <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#155EEF] bg-[#E8F0FE] group-hover:scale-105 transition-transform duration-300">
+                        <Icon className="h-6 w-6 text-[#155EEF]" />
                       </div>
                     </div>
-                    <p className={tx('metricLabel', 'text-[#0E0B14] font-semibold tracking-wider')}>
+                    <p className={tx('metricLabel', 'text-[#0F172A] font-semibold tracking-wider')}>
                       {item.label}
                     </p>
-                    <p className={tx('cardMeta', 'text-[#5A5550] italic')}>
+                    <p className={tx('cardMeta', 'text-[#475569] italic')}>
                       {item.note}
                     </p>
                   </motion.div>
@@ -359,13 +359,13 @@ export default function MarketingLandingPage() {
         {/* ══════════════════════════════════════════════════════
             SECTION F — TECH STACK (Dark: near-black)
         ══════════════════════════════════════════════════════ */}
-        <section id="stack" className="py-20 md:py-28 bg-[#0E0B14] border-t border-[#E8E2D9]/10 px-4 md:px-16">
+        <section id="stack" className="py-20 md:py-28 bg-[#F8FAFC] border-t border-[#E2E8F0] px-4 md:px-16">
           <div className="max-w-7xl mx-auto space-y-12">
             <div className="space-y-4 max-w-xl">
-              <span className={tx('badge', 'text-[#8B5CF6]')}>
+              <span className={tx('badge', 'text-[#155EEF]')}>
                 Technology Stack
               </span>
-              <h2 className={tx('sectionHeadline', 'text-[#FAF7F2]')}>
+              <h2 className={tx('sectionHeadline', 'text-[#0F172A]')}>
                 Built on Modern Infrastructure
               </h2>
             </div>
@@ -379,8 +379,8 @@ export default function MarketingLandingPage() {
                 'Supabase Postgres',
                 'Kubernetes',
               ].map((tech, idx) => (
-                <div key={idx} className="rounded-lg border border-[#E8E2D9]/15 bg-[#151121] p-4 text-center">
-                  <span className={tx('techStackName', 'text-[#E8E2D9]')}>{tech}</span>
+                <div key={idx} className="rounded-lg border border-[#CBD5E1] bg-white p-4 text-center">
+                  <span className={tx('techStackName', 'text-[#475569]')}>{tech}</span>
                 </div>
               ))}
             </div>
@@ -391,18 +391,18 @@ export default function MarketingLandingPage() {
       {/* ══════════════════════════════════════════════════════
           SECTION G — FOOTER (Near-black)
       ══════════════════════════════════════════════════════ */}
-      <footer className="bg-[#0E0B14] border-t border-[#E8E2D9]/10 py-12 px-4 md:px-16">
+      <footer className="bg-[#F8FAFC] border-t border-[#E2E8F0] py-12 px-4 md:px-16">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-6">
           <div className="flex items-center gap-4">
-            <span className={tx('navLogo', 'text-[#FAF7F2]')}>RISE</span>
-            <span className={tx('footerLink', 'text-[#6B6560]')}>© 2026 RISE Systems. All rights reserved.</span>
+            <span className={tx('navLogo', 'text-[#0F172A]')}>RISE</span>
+            <span className={tx('footerLink', 'text-[#475569]')}>© 2026 RISE Systems. All rights reserved.</span>
           </div>
 
-          <div className="flex items-center gap-6 text-sm text-[#6B6560]">
-            <Link href="/incidents" className="hover:text-[#FAF7F2] transition-colors">
+          <div className="flex items-center gap-6 text-sm text-[#475569]">
+            <Link href="/incidents" className="hover:text-[#0F172A] transition-colors">
               Console
             </Link>
-            <Link href="/login" className="hover:text-[#FAF7F2] transition-colors">
+            <Link href="/login" className="hover:text-[#0F172A] transition-colors">
               Sign In
             </Link>
           </div>

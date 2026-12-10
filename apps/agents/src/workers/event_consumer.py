@@ -10,8 +10,11 @@ Delivery is at-least-once; correctness comes from:
 - Idempotent processing keyed on the application event ID (legacy entries use
   the stream entry ID while they are drained).
 - Poison messages -> DLQ (reuse ingestion/dlq.py), never infinite retry.
-- Postgres checkpointer (PostgresSaver) on this path so a worker restart
-  resumes paused/awaiting-human runs from the checkpoint instead of losing them.
+- Postgres checkpointer (PostgresSaver) on this path so a paused/awaiting-human
+  run's checkpoint survives a worker restart instead of being lost. NOTE: this
+  consumer only STARTS new runs from events; it does not itself interrupt-resume
+  an already-paused thread. Resumption of a paused approval gate is the approval
+  path's job (see the operational execution branch in the actions router).
 
 Auto-triggering the GRAPH does not auto-execute remediation: the
 decision/approval gate (RiskPolicy, critical->approval, OPA fail-closed) is
@@ -258,7 +261,11 @@ def _validate_persisted_references(
 
     resolved_project_id = project_id or persisted_project_id
     if resolved_project_id is None:
-        raise ValueError("incident project is unresolved")
+        # Pre-project contract: ``publish_event`` documents an empty project_id
+        # for legacy incidents that predate the project aggregate. Tenant /
+        # incident / event consistency is still enforced above; only the
+        # project hop is skipped when neither side asserts one.
+        return
 
     project = db.execute(
         select(Project).where(
@@ -268,6 +275,33 @@ def _validate_persisted_references(
     ).scalar_one_or_none()
     if project is None:
         raise ValueError("persisted project not found for stream envelope")
+
+
+def _validate_references_in_tenant_scope(
+    db: Any,
+    *,
+    tenant_id: uuid.UUID,
+    incident_id: uuid.UUID,
+    event_id: uuid.UUID,
+    project_id: Optional[uuid.UUID],
+) -> None:
+    """Validate persisted references with RLS scoped to the envelope tenant.
+
+    ``_validate_persisted_references`` filters by ``tenant_id`` explicitly, but
+    PostgreSQL row-level security additionally requires ``app.current_tenant_id``
+    to be set on the connection or every SELECT returns zero rows.  Borrowing the
+    caller's session through ``tenant_session`` sets (and then clears) that GUC.
+    """
+    from db.session import tenant_session
+
+    with tenant_session(str(tenant_id), db=db):
+        _validate_persisted_references(
+            db,
+            tenant_id=tenant_id,
+            incident_id=incident_id,
+            event_id=event_id,
+            project_id=project_id,
+        )
 
 
 def process_entry(
@@ -365,7 +399,7 @@ def process_entry(
             mark_processed(redis_client, dedup_id)
             return "dlq"
         try:
-            _validate_persisted_references(
+            _validate_references_in_tenant_scope(
                 db,
                 tenant_id=tid,
                 incident_id=iid,
@@ -388,8 +422,11 @@ def process_entry(
         from apps.agents.src.orchestrator.graph import run_incident as _run
         runner = _run
     cp = checkpointer if checkpointer is not None else get_checkpointer()
+    run_kwargs: dict[str, Any] = {"checkpointer": cp}
+    if fields.get("agent_run_id"):
+        run_kwargs["agent_run_id"] = str(fields["agent_run_id"])
     try:
-        runner(str(tenant_id), str(incident_id), dict(fields), checkpointer=cp)
+        runner(str(tenant_id), str(incident_id), dict(fields), **run_kwargs)
     except Exception as exc:
         logger.warning("event_consumer: graph run failed for %s: %s", entry_id, exc)
         raise

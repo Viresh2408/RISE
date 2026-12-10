@@ -47,6 +47,8 @@ export default function ProjectDashboard() {
     { slug: 'deployments', label: 'Deployments', href: `/projects/${id}/deployments` },
     { slug: 'metrics', label: 'Metrics', href: `/projects/${id}/metrics` },
     { slug: 'logs', label: 'Logs', href: `/projects/${id}/logs` },
+    { slug: 'resources', label: 'Resources', href: `/projects/${id}/resources` },
+    { slug: 'security', label: 'Security', href: `/projects/${id}/security` },
     { slug: 'insights', label: 'Insights', href: `/projects/${id}/insights` },
     { slug: 'settings', label: 'Settings', href: `/projects/${id}/settings` },
   ];

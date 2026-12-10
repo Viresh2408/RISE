@@ -1,5 +1,41 @@
 # Approved implementation progress
 
+> **Status source of truth.** This file is the canonical, code-verified status record.
+> When it disagrees with `RISE_ARCHITECTURE_AND_STATUS.md` (target-state diagrams),
+> `document.md` (older addendum), or the historical `docs/launch-checklist-signoff.md`
+> (superseded), this file wins. Claims below are bounded to what was actually executed.
+
+## 2026-12-08 — P0 correctness fixes (verified)
+
+### Changes
+
+- **Operational execution wired (ADR-003 / ADR-005).**
+  `apps/api/src/routers/actions.py`: `approve_action` no longer returns
+  `ACTION_EXECUTOR_UNAVAILABLE` for non-GitHub actions. Human-approved
+  `restart_pod` / `scale` / `rollback`-style actions now execute through the
+  Execution Agent with the persisted plan (never fabricated), a re-verified plan
+  hash against the persisted `Approval` anchor, the plan-level resource lock, and
+  MCP-gateway dispatch. Verification is independent; success is only claimed when
+  the execution succeeded AND verification passed. Missing plans,
+  `requires_manual_plan`, and drifted anchors fail closed with 409.
+- **No fabricated fallback plan.** `apps/agents/src/orchestrator/graph.py`:
+  removed the hardcoded `restart_pod` / `auth-1` fallback; a Decision that carries
+  no `action_plan` now escalates for human review instead of inventing one.
+- **Deploy workflow honesty.** `.github/workflows/deploy-staging.yml` no longer
+  claims the Helm chart lacks `Chart.yaml` / templates (it ships both);
+  `deploy-prod.yml` no longer asserts a fabricated "zero elevated error rate"
+  canary result.
+- **Event consumer docs.** `apps/agents/src/workers/event_consumer.py` now
+  accurately states that it starts new runs and preserves paused checkpoints
+  durably, and does not itself interrupt-resume a paused thread.
+
+### Verification
+
+| Command | Result |
+| --- | --- |
+| `poetry run pytest -q` | **949 passed, 2 skipped, 27 deselected** |
+| `poetry run ruff check` on changed sources/tests | Passed |
+
 ## 2026-10-04 — Phase 1: in progress
 
 This record follows the approved 11-phase implementation roadmap. Backend unit

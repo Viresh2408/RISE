@@ -13,6 +13,7 @@ import {
   AgentRunDTO,
   AgentStepDTO,
   ProjectDTO,
+  ProjectNarrativeDTO,
   ProjectSummaryDTO,
   SecretRefDTO,
 } from './types';
@@ -563,6 +564,35 @@ export const apiClient = {
   listProjectAlerts: (token: string, projectId: string) =>
     request<{ id: string; rule_id: string; state: string; started_at: string }[]>(
       `/projects/${projectId}/alerts`, { method: 'GET', token }),
+
+  getAlert: (token: string, alertId: string) =>
+    request<{
+      id: string;
+      project_id: string;
+      project_name: string;
+      rule_id: string;
+      state: string;
+      started_at: string;
+      resolved_at: string | null;
+      rule: {
+        id: string;
+        metric: string;
+        comparator: string;
+        threshold: number;
+        duration_s: number;
+        severity: string;
+        active: boolean;
+      };
+    }>(`/alerts/${alertId}`, { method: 'GET', token }),
+
+  getProjectNarrative: (token: string, projectId: string) =>
+    request<ProjectNarrativeDTO>(
+      `/projects/${projectId}/insights/narrative`, { method: 'GET', token }),
+
+  generateProjectNarrative: (token: string, projectId: string, force = false) =>
+    request<ProjectNarrativeDTO>(
+      `/projects/${projectId}/insights/narrative${force ? '?force=true' : ''}`,
+      { method: 'POST', token }),
 
   getHealthHistory: (token: string, projectId: string) =>
     request<{ id: string; status: string; summary: Record<string, any>; captured_at: string }[]>(

@@ -81,8 +81,22 @@ class User(Base):
     )
     email: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(100), nullable=False)
+    # Optional Slack identity binding. A (team, user) pair maps to exactly one
+    # RISE actor so ChatOps approvals carry the same persisted ADR-005 anchor
+    # and audit attribution as UI approvals. Nullable: not every user is bound.
+    slack_team_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    slack_user_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        Index(
+            "uq_users_slack_identity",
+            "slack_team_id",
+            "slack_user_id",
+            unique=True,
+        ),
     )
 
 
@@ -777,6 +791,37 @@ class HealthSnapshot(Base):
     __table_args__ = (
         ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
         Index("idx_health_snapshots_project_captured", "project_id", "captured_at"),
+    )
+
+
+class ProjectInsight(Base):
+    __tablename__ = "project_insights"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    input_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    narrative: Mapped[str] = mapped_column(Text, nullable=False)
+    observations: Mapped[Dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict
+    )
+    generated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "project_id"],
+            ["projects.tenant_id", "projects.id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint(
+            "tenant_id", "project_id", name="uq_project_insights_tenant_project"
+        ),
     )
 
 

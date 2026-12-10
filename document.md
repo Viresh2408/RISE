@@ -2,6 +2,11 @@
 ## Production Rollout, Remaining Steps & Execution Blueprint
 *Incremental Addendum & Operational Target-State Specification*
 
+> **Status (2026-12-08):** historical target-state addendum. The canonical,
+> code-verified status lives in `docs/implementation-progress.md`. The title keeps
+> the older variant name; the canonical name is "Resilient Incident & Remediation
+> System Engine."
+
 > [!NOTE]
 > **Scope**: This document covers rollout, ops-configuration, and the residual integration
 > items discovered during this review cycle. Application-layer agent implementation changes

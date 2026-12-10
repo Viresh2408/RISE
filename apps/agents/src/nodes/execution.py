@@ -11,6 +11,7 @@ Enforces:
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any, Dict, Optional
 
 from mcp_client.gateway import MCPGateway
@@ -34,8 +35,9 @@ def _live_post_action_metrics(
     poller; Prometheus unreachable yields ``{"missing_data": True}`` so the
     verifier goes inconclusive/rollback instead of trusting a sentinel.
     Non-project code-fix incidents remain explicitly unmeasured. The local
-    non-code-fix execution harness retains its pre-existing no-op completion
-    behavior because this WS-4 contract applies to the canonical code-fix path.
+    non-code-fix execution harness also reports ``unmeasured`` rather than
+    fabricating a healthy status or zero error rate, so no path can be closed
+    on a sentinel.
     """
     if db_session is not None and incident_id:
         try:
@@ -104,10 +106,12 @@ def _live_post_action_metrics(
             logger.warning("execution live metrics read failed: %s", exc)
             return {"missing_data": True, "reason": f"live read failed: {exc}"}
     if action_type != "code_fix_pr":
+        # Honest no-op completion: this harness path did not measure live
+        # telemetry, so it must NOT fabricate a healthy status or a zero
+        # error rate. Mark it explicitly unmeasured so the verifier goes
+        # inconclusive/rollback (never success) instead of trusting a sentinel.
         return {
-            "health_status": "200 OK",
-            "error_rate": 0.0,
-            "legacy_unmeasured": True,
+            "unmeasured": True,
             "reason": "no project telemetry source for this non-code-fix harness action",
         }
     return {
@@ -197,7 +201,15 @@ async def run_execution_agent(
     # un-anchored. This closes the "only enforced when a hash happens to be present"
     # gap on the canonical approval path (ADR-005); default is off, so raw/staging
     # harness callers that never had an anchor are unaffected.
-    if (state.get("require_approved_hash") or state.get("human_approval") == "approved") and not approved_hash:
+    env_name = (state.get("environment") or os.environ.get("ENVIRONMENT", "local")).lower().strip()
+    is_prod_env = env_name in ("production", "prod")
+    is_rollback = bool(state.get("is_rollback") or getattr(action_plan, "action_type", "") == "rollback")
+    requires_anchor = (
+        state.get("require_approved_hash")
+        or state.get("human_approval") == "approved"
+        or (is_prod_env and not is_rollback)
+    )
+    if requires_anchor and not approved_hash:
         err_msg = "Execution requires an approved plan hash anchor, but none was supplied"
         logger.error(err_msg)
         execution_log = ExecutionLog(

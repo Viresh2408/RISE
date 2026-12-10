@@ -306,12 +306,16 @@ def node_decide(state: AgentState) -> AgentState:
         if "action_plan" not in res and dec.get("action_plan"):
             res["action_plan"] = dec["action_plan"]
         elif "action_plan" not in res:
-            res["action_plan"] = {
-                "action_type": "restart_pod",
-                "action_steps": [{"tool": "restart_pod", "params": {"pod": "auth-1"}}],
-                "rollback_plan": [{"tool": "rollback_deployment", "params": {"deploy": "auth"}}],
-                "plan_rationale": "Remediate via restart_pod",
-            }
+            # Honesty invariant: never fabricate a remediation plan. A pre-computed
+            # Decision always carries an ActionPlan (see schemas.agent_state.Decision),
+            # so a decision with no plan is incomplete evidence. Escalate for human
+            # handling instead of inventing a restart_pod target.
+            logger.error(
+                "Decision for incident %s carried no action_plan; escalating rather than fabricating one.",
+                res.get("incident_id"),
+            )
+            res["should_escalate"] = True
+            res["error"] = "Decision carried no action plan; human review required."
         return res
 
     from apps.agents.src.nodes.decision_plan import run_decision_plan_agent
@@ -597,15 +601,24 @@ def _create_agent_run_record(tenant_id: str, incident_id: str, agent_run_id: str
         from datetime import datetime, timezone
 
         with tenant_session(tenant_id) as session:
-            run = AgentRun(
-                id=uuid.UUID(str(agent_run_id)),
-                tenant_id=uuid.UUID(str(tenant_id)),
-                incident_id=uuid.UUID(str(incident_id)),
-                trigger_type="automated",
-                status="running",
-                started_at=datetime.now(timezone.utc),
-            )
-            session.add(run)
+            run_uuid = uuid.UUID(str(agent_run_id))
+            existing = session.query(AgentRun).filter(
+                AgentRun.id == run_uuid,
+                AgentRun.tenant_id == uuid.UUID(str(tenant_id)),
+            ).first()
+            if existing is not None:
+                existing.status = "running"
+                existing.started_at = datetime.now(timezone.utc)
+            else:
+                run = AgentRun(
+                    id=run_uuid,
+                    tenant_id=uuid.UUID(str(tenant_id)),
+                    incident_id=uuid.UUID(str(incident_id)),
+                    trigger_type="automated",
+                    status="running",
+                    started_at=datetime.now(timezone.utc),
+                )
+                session.add(run)
             session.commit()
     except Exception as exc:
         logger.debug("Failed to create AgentRun DB record: %s", exc)

@@ -223,26 +223,34 @@ def _validate_auth_configuration() -> None:
     """Refuse to start if JWT signatures cannot be verified.
 
     Fail closed: unless RISE_TEST_MODE=1 (a test/CI-only bypass already constrained
-    by _assert_safe_test_mode above), SUPABASE_JWT_SECRET must be set so incoming
-    Bearer tokens can have their HS256 signatures verified.  A missing secret
-    previously caused deps/auth.py to "warn and fall through", accepting unverified
-    tokens; that hole is closed here by refusing to boot in any environment.
+    by _assert_safe_test_mode above), at least one JWT verifier must be configured
+    so incoming Bearer tokens can have their signatures verified:
+
+      - SUPABASE_JWT_SECRET — HS256 shared-secret verification.
+      - SUPABASE_JWKS_URL   — RS256 asymmetric verification via JWKS.
+
+    A missing verifier previously caused deps/auth.py to "warn and fall through",
+    accepting unverified tokens; that hole is closed here by refusing to boot in
+    any environment.
 
     Environment variables read:
         RISE_TEST_MODE       – "1" enables the test-only signature bypass.
         SUPABASE_JWT_SECRET  – HS256 secret from Supabase → Settings → API → JWT Secret.
+        SUPABASE_JWKS_URL    – RS256 JWKS endpoint (…/.well-known/jwks.json).
     """
     test_mode = os.getenv("RISE_TEST_MODE", "0") == "1"
     if test_mode:
         return  # test-mode bypass is already environment-guarded by _assert_safe_test_mode
 
     secret = os.getenv("SUPABASE_JWT_SECRET", "").strip()
-    if not secret:
+    jwks_url = os.getenv("SUPABASE_JWKS_URL", "").strip()
+    if not secret and not jwks_url:
         raise RuntimeError(
-            "CONFIGURATION ERROR: SUPABASE_JWT_SECRET is not set and RISE_TEST_MODE is off. "
-            "JWT signatures cannot be verified — refusing to start. Set SUPABASE_JWT_SECRET "
-            "(HS256 secret from Supabase → Settings → API → JWT Secret), or set RISE_TEST_MODE=1 "
-            "in a local/CI environment."
+            "CONFIGURATION ERROR: SUPABASE_JWT_SECRET is not set and SUPABASE_JWKS_URL is not "
+            "set and RISE_TEST_MODE is off. JWT signatures cannot be verified — refusing to "
+            "start. Set SUPABASE_JWT_SECRET (HS256 secret from Supabase → Settings → API → JWT "
+            "Secret) or SUPABASE_JWKS_URL (RS256 JWKS endpoint), or set RISE_TEST_MODE=1 in a "
+            "local/CI environment."
         )
 
 
@@ -302,6 +310,24 @@ async def _lifespan(app: FastAPI):
             _lifespan_logger.info("[Lifespan] %s stopped.", name)
 
 
+def _consume_events_once(redis_client, checkpointer) -> int:
+    """Run one event-consumer poll with a DB session for reference validation.
+
+    The session is created inside the worker thread because SQLAlchemy sessions
+    are not thread-safe. Without it the consumer silently skips
+    ``_validate_persisted_references`` and could start a graph run for an
+    envelope whose persisted tenant/incident/event rows disagree.
+    """
+    from apps.agents.src.workers.event_consumer import consume_once
+    from db.session import SessionLocal
+
+    db = SessionLocal()
+    try:
+        return consume_once(redis_client, checkpointer=checkpointer, db=db)
+    finally:
+        db.close()
+
+
 async def _run_event_consumer() -> None:
     """Lifespan worker: durable stream:events -> agent-graph consumer (WS-7).
 
@@ -323,8 +349,7 @@ async def _run_event_consumer() -> None:
             if checkpointer is None:
                 from apps.agents.src.workers.event_consumer import get_checkpointer
                 checkpointer = await asyncio.to_thread(get_checkpointer)
-            from apps.agents.src.workers.event_consumer import consume_once
-            await asyncio.to_thread(consume_once, redis_client, checkpointer=checkpointer)
+            await asyncio.to_thread(_consume_events_once, redis_client, checkpointer)
             backoff_s = 5.0
             await asyncio.sleep(float(os.getenv("EVENT_CONSUMER_POLL_SECONDS", "2")))
         except asyncio.CancelledError:

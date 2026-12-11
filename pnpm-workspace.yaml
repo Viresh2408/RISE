@@ -9,3 +9,5 @@ overrides:
   postcss: 8.5.28
   '@typescript-eslint/eslint-plugin': 8.71.0
   '@typescript-eslint/parser': 8.71.0
+  cross-spawn: '7.1.2'
+  source-map-js: '>=1.2.2'

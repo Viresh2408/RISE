@@ -292,6 +292,21 @@ async def run_execution_agent(
                     db_session=db_session,
                 )
 
+                # A tool that reports an explicit failure or unavailable backend
+                # did not remediate anything. Never count it as a completed step
+                # (previously only GitHub tools were checked, so a no-op
+                # rollback/scale with no cluster reachable looked successful).
+                if isinstance(res, dict) and (
+                    res.get("status") in ("failed", "unavailable")
+                    or res.get("success") is False
+                ):
+                    err_msg = (
+                        res.get("error")
+                        or res.get("message")
+                        or f"Tool '{step.tool}' reported {res.get('status') or 'failure'}"
+                    )
+                    raise RuntimeError(err_msg)
+
                 # Strict validation of response payload for GitHub / PR tools
                 if step.tool in ("create_pr", "code_fix_pr", "apply_github_patch", "git_commit"):
                     if not isinstance(res, dict):

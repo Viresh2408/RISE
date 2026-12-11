@@ -133,3 +133,49 @@ targets and fail-closed outcomes.
 9. Deployment and operational readiness.
 10. Live staging/shadow-mode validation and sign-off.
 11. Provider, n8n and reviewed-feedback extensions.
+
+## P1 honesty and tenant-scoping batch (2026-12-11)
+
+Status: complete; full unit suite and frontend gates green.
+
+- **P1.1 — truthful reports.** `apps/api/src/routers/reports.py` no longer
+  synthesizes MTTR history. Trend buckets contain only measured resolved
+  incidents; overall MTTR and reduction are `null`/omitted when there is no
+  evidence; autonomy metrics derive from real `RemediationAction`/`Approval`
+  rows. DTOs (`packages/rise-core/schemas/api.py`) expose `has_data` and
+  optional percentages; the dashboard renders sign-correct deltas and filters
+  empty points.
+- **P1.2 — incident-scoped agent steps.** `AgentStepResult` lookups in
+  `apps/api/src/routers/incidents.py` and
+  `apps/api/src/services/report_generator.py` now join `AgentRun` and filter by
+  `tenant_id` + `incident_id`, preventing same-tenant cross-incident leakage.
+- **P1.3 — honest Kubernetes tools.** `packages/mcp-servers/mcp-kubernetes`
+  performs real rollback (previous ReplicaSet template), scale, event, pod
+  status/log queries when a client is available. Without a reachable API,
+  deployed environments fail closed (`status: failed/unavailable`, no fabricated
+  success); the in-memory fixture remains only for local/test and is marked
+  `simulated: true`. `apps/agents/src/nodes/execution.py` aborts any step whose
+  tool result reports `failed`/`unavailable` or `success is False`, not just
+  GitHub tools. New unit coverage: `tests/test_kubernetes_server_honesty.py`.
+- **P1.4 — tenant-scoped GitHub preview.** `apps/api/src/routers/github_preview.py`
+  resolves the repository from the incident's/tenant's `Project.repo_url` via
+  `parse_repo_url`; removed the hardcoded `Viresh2408/RISE` fallback. The
+  dashboard passes `incident_id` and only renders a source link when a real URL
+  is returned.
+- **P1.5 — honest verification.** `evaluate_rule_based_verification` returns
+  `inconclusive` whenever `health_status` is missing instead of emitting a
+  passing `health_check_endpoint`; regression test added.
+- **P1.6 — project onboarding honesty.** Scan-queue failures surface as
+  `initial_scan_error` (logged) instead of being swallowed; `add_member` rejects
+  users outside the caller's tenant (404). Tests extended for cross-tenant
+  membership and tenant-scoped preview.
+
+### Verification (P1 batch)
+
+| Command/check | Actual result |
+| --- | --- |
+| `poetry run pytest -q` | **978 passed, 2 skipped, 27 deselected**, 8 warnings, 138s |
+| `poetry run ruff check` (changed sources + new test) | Passed |
+| `pnpm --filter rise-dashboard test` | **36 passed**, 6 files |
+| `pnpm lint` | Passed |
+| `pnpm build` | Passed (Next.js 15.5.24) |

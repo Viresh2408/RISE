@@ -8,8 +8,29 @@ Enforces:
 
 import pytest
 from apps.agents.src.nodes.verification import (
+    evaluate_rule_based_verification,
     run_verification_agent,
 )
+
+
+def test_missing_health_status_is_never_a_passing_health_check():
+    """A passing error-rate alone must not fabricate a healthy health-check.
+
+    Previously a missing ``health_status`` with a present ``error_rate`` fell
+    through and emitted ``health_check_endpoint=pass`` with the literal value
+    ``"None"``. Missing health evidence must stay inconclusive.
+    """
+    result = evaluate_rule_based_verification(
+        {"status": "success"},
+        {"error_rate": 0.01},
+        {},
+    )
+    assert result.status == "inconclusive"
+    assert result.status != "passed"
+    assert all(
+        not (c.name == "health_check_endpoint" and c.result == "pass")
+        for c in result.checks
+    )
 
 
 @pytest.mark.anyio
@@ -86,3 +107,36 @@ async def test_verification_agent_fails_on_execution_failure():
 
     assert ver.get("status") == "failed"
     assert ver.get("recommendation") == "rollback"
+
+
+@pytest.mark.anyio
+async def test_pr_only_promotion_does_not_keep_missing_telemetry_failure(monkeypatch):
+    """A verified open PR promotes non-project remediation without contradiction.
+
+    The missing-telemetry marker (health_check_endpoint=fail) must be dropped
+    when the open PR is the positive evidence; otherwise the result would be
+    status="passed" while carrying a failing check.
+    """
+    from apps.agents.src.nodes import verification as verification_mod
+
+    async def fake_verify(pr_id, client=None):
+        return {"verified": True, "pr_number": 42, "reason": "PR #42 open"}
+
+    monkeypatch.setattr(verification_mod, "verify_github_pr_live", fake_verify)
+    state = {
+        "execution_log": {
+            "status": "success",
+            "result": "Created PR: https://github.com/acme/repo/pull/42",
+        },
+        "post_action_metrics": {"error_rate": 0.01},
+        "baseline_metrics": {},
+    }
+
+    res = await verification_mod.run_verification_agent(state)
+    ver = res.get("verification_result") or {}
+
+    assert ver.get("status") == "passed"
+    assert all(c.get("result") != "fail" for c in ver.get("checks", []))
+    assert not any(
+        c.get("name") == "health_check_endpoint" for c in ver.get("checks", [])
+    )

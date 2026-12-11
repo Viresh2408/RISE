@@ -228,12 +228,14 @@ function GitHubSourceEvidencePanel({
   token,
   filePath,
   patternId,
+  incidentId,
   buggyContext,
   githubUrl,
 }: {
   token: string;
   filePath: string;
   patternId?: string | null;
+  incidentId?: string | null;
   buggyContext?: string | null;
   githubUrl?: string | null;
 }) {
@@ -244,15 +246,15 @@ function GitHubSourceEvidencePanel({
 
   useEffect(() => {
     setLoading(true);
-    apiClient.getGithubFilePreview(token, filePath, patternId)
+    apiClient.getGithubFilePreview(token, filePath, patternId, incidentId)
       .then(setLiveData)
       .catch(() => setLiveData(null))
       .finally(() => setLoading(false));
-  }, [token, filePath, patternId]);
+  }, [token, filePath, patternId, incidentId]);
 
   const isBugPresent = liveData?.is_bug_present;
   const isFixed = liveData?.is_fixed;
-  const liveGithubUrl = liveData?.github_url || githubUrl || `https://github.com/Viresh2408/RISE/blob/main/${filePath}`;
+  const liveGithubUrl = liveData?.github_url || githubUrl || null;
   const currentSnippet = liveData?.current_content_snippet || buggyContext;
   const proposedDiff = liveData?.proposed_diff;
   const fileSha = liveData?.file_sha;
@@ -291,16 +293,18 @@ function GitHubSourceEvidencePanel({
             <span className="inline-block w-1.5 h-1.5 rounded-full" style={{ background: statusInfo.dot }} />
             {statusInfo.label}
           </span>
-          <a
-            href={liveGithubUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#E8F0FE] text-[#155EEF] border border-[#155EEF] text-[11px] font-mono font-semibold hover:bg-[#155EEF]/25 transition-colors"
-          >
-            <GitBranch className="w-3 h-3" />
-            <span>View on GitHub</span>
-            <ExternalLink className="w-2.5 h-2.5" />
-          </a>
+          {liveGithubUrl && (
+            <a
+              href={liveGithubUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#E8F0FE] text-[#155EEF] border border-[#155EEF] text-[11px] font-mono font-semibold hover:bg-[#155EEF]/25 transition-colors"
+            >
+              <GitBranch className="w-3 h-3" />
+              <span>View on GitHub</span>
+              <ExternalLink className="w-2.5 h-2.5" />
+            </a>
+          )}
         </div>
       </div>
 
@@ -730,6 +734,7 @@ export default function IncidentDetailPage() {
                 token={session?.token || ''}
                 filePath={decision.recommended_action.code_fix_snippet.file}
                 patternId={decision.recommended_action.code_fix_snippet.pattern_id}
+                incidentId={incident.id}
                 buggyContext={decision.recommended_action.code_fix_snippet.buggy_context}
                 githubUrl={decision.recommended_action.code_fix_snippet.github_url}
               />

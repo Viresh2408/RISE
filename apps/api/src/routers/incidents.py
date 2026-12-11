@@ -519,10 +519,16 @@ async def get_incident(
             "similar_incidents": [],
         }
     else:
-        # Fallback to AgentStepResult if available
+        # Fallback to AgentStepResult for THIS incident only. AgentStepResult has
+        # no incident_id, so join through AgentRun; without it we could surface
+        # another incident's root cause within the same tenant.
         step = db.execute(
-            select(AgentStepResult).where(
+            select(AgentStepResult)
+            .join(AgentRun, AgentStepResult.agent_run_id == AgentRun.id)
+            .where(
                 AgentStepResult.tenant_id == tenant_id,
+                AgentRun.tenant_id == tenant_id,
+                AgentRun.incident_id == incident.id,
                 AgentStepResult.agent_name.in_(["root_cause", "node_root_cause"]),
             ).order_by(AgentStepResult.created_at.desc())
         ).scalars().first()
@@ -1132,10 +1138,15 @@ async def get_evidence_chain(
                 )
             )
 
-    # 2. Fetch Context Builder Step & Raw Evidence Record
+    # 2. Fetch this incident's Context Builder step & raw evidence record.
+    # Join through AgentRun because AgentStepResult carries no incident_id.
     context_step = db.execute(
-        select(AgentStepResult).where(
+        select(AgentStepResult)
+        .join(AgentRun, AgentStepResult.agent_run_id == AgentRun.id)
+        .where(
             AgentStepResult.tenant_id == tenant_id,
+            AgentRun.tenant_id == tenant_id,
+            AgentRun.incident_id == incident.id,
             AgentStepResult.agent_name.in_(["context_builder", "node_context_builder"]),
         ).order_by(AgentStepResult.created_at.desc())
     ).scalars().first()

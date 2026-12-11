@@ -618,9 +618,10 @@ export const apiClient = {
    * Fetch the live GitHub file status for a monitor-detected bug pattern.
    * READ-ONLY — nothing is written to GitHub.
    */
-  getGithubFilePreview: (token: string, filePath: string, patternId?: string | null) => {
+  getGithubFilePreview: (token: string, filePath: string, patternId?: string | null, incidentId?: string | null) => {
     const query = new URLSearchParams({ file_path: filePath });
     if (patternId) query.append('pattern_id', patternId);
+    if (incidentId) query.append('incident_id', incidentId);
     return request<{
       file_path: string;
       github_url: string;

@@ -8,6 +8,7 @@ or returned.
 
 from __future__ import annotations
 
+import logging
 import os
 import uuid
 from datetime import datetime
@@ -24,6 +25,8 @@ from apps.api.src.middleware.audit import write_audit_event
 from apps.api.src.middleware.envelope import build_response
 from apps.api.src.services.repo_analyzer import analyze_repo
 from apps.api.src.services.secret_refs import SecretValueRejected, validate_secret_ref
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/projects", tags=["Projects"])
 
@@ -449,8 +452,6 @@ async def connect_repo(
                 "details": {"project_id": str(dup.id)},
             },
         )
-    # Idempotent: same URL already on this project → no new scan unless none exists.
-    same_url = (row.repo_url or "").strip().lower() == canonical.lower()
     # An explicitly configured branch is used only as a candidate: it must
     # validate as existing and accessible. Empty/absent means auto-discover
     # the repository's actual default branch from provider metadata — never
@@ -575,37 +576,45 @@ async def connect_repo(
         ) from exc
     # Queue the initial scan automatically (idempotent vs in-flight).
     scan_id: Optional[str] = None
-    if not same_url or True:
-        from db.models import RepoScan as _RepoScan
-        from apps.api.src.services.repo_scan_runner import queue_scan as _queue
+    scan_error: Optional[str] = None
+    from db.models import RepoScan as _RepoScan
+    from apps.api.src.services.repo_scan_runner import queue_scan as _queue
 
-        try:
-            in_flight = (
-                db.query(_RepoScan)
-                .filter(
-                    _RepoScan.tenant_id == tenant_id,
-                    _RepoScan.project_id == row.id,
-                    _RepoScan.status.in_(["queued", "in_progress"]),
-                )
-                .first()
+    try:
+        in_flight = (
+            db.query(_RepoScan)
+            .filter(
+                _RepoScan.tenant_id == tenant_id,
+                _RepoScan.project_id == row.id,
+                _RepoScan.status.in_(["queued", "in_progress"]),
             )
-            if in_flight is None:
-                scan = _queue(
-                    db,
-                    tenant_id=tenant_id,
-                    project=row,
-                    trigger="initial",
-                    branch=row.default_branch,
-                )
-                scan_id = str(scan.id)
-                _launch_scan_task(scan_id)
-            else:
-                scan_id = str(in_flight.id)
-        except Exception:
-            pass
+            .first()
+        )
+        if in_flight is None:
+            scan = _queue(
+                db,
+                tenant_id=tenant_id,
+                project=row,
+                trigger="initial",
+                branch=row.default_branch,
+            )
+            scan_id = str(scan.id)
+            _launch_scan_task(scan_id)
+        else:
+            scan_id = str(in_flight.id)
+    except Exception as exc:
+        # Do not report a successful scan that never started. Surface the
+        # failure so the dashboard can show an honest "scan not queued" state.
+        scan_error = f"{type(exc).__name__}: {exc}"
+        logger.warning(
+            "[projects] initial scan could not be queued for project %s: %s",
+            row.id,
+            exc,
+        )
     db.refresh(row)
     data = _project_to_dict(row)
     data["initial_scan_id"] = scan_id
+    data["initial_scan_error"] = scan_error
     data["validated_commit_sha"] = access.get("commit_sha")
     if branch_fallback:
         data["branch_fallback"] = branch_fallback
@@ -1392,7 +1401,7 @@ async def add_member(
     user: UserContext = Depends(require_role("engineer")),
     db: Session = Depends(get_db),
 ):
-    from db.models import Membership, Team
+    from db.models import Membership, Team, User
 
     tenant_id = _parse_uuid(user.tenant_id)
     team = db.execute(
@@ -1402,6 +1411,17 @@ async def add_member(
         raise HTTPException(
             status.HTTP_404_NOT_FOUND,
             detail={"code": "NOT_FOUND", "message": "Team not found", "details": {}},
+        )
+    # The member must belong to the caller's tenant. Without this check an
+    # engineer could add a user from another tenant into this tenant's team.
+    target_user_id = _parse_uuid(req.user_id)
+    target_user = db.execute(
+        select(User).where(User.id == target_user_id, User.tenant_id == tenant_id)
+    ).scalar_one_or_none()
+    if target_user is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            detail={"code": "NOT_FOUND", "message": "User not found", "details": {}},
         )
     if req.role not in ("owner", "developer", "viewer"):
         raise HTTPException(
@@ -1416,7 +1436,7 @@ async def add_member(
         id=uuid.uuid4(),
         tenant_id=tenant_id,
         team_id=team.id,
-        user_id=_parse_uuid(req.user_id),
+        user_id=target_user_id,
         role=req.role,
     )
     db.add(member)

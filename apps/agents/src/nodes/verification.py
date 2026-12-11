@@ -133,15 +133,15 @@ def evaluate_rule_based_verification(
             recommendation="rollback",
         )
 
-    if health_status is None and post_action_metrics.get("error_rate") is None:
+    if health_status is None:
         return VerificationResult(
             status="inconclusive",
             checks=[
                 CheckResult(
-                    name="metric_completeness",
+                    name="health_check_endpoint",
                     result="fail",
-                    value="no_measured_health_or_error_signal",
-                    threshold="measured_health_or_error_signal",
+                    value="missing",
+                    threshold="200 OK / healthy",
                 )
             ],
             recommendation="rollback",
@@ -565,7 +565,15 @@ async def run_verification_agent(
                 and not post_action_metrics.get("missing_data")
                 and not post_action_metrics.get("unmeasured")
             ):
-                updated_checks = [c for c in updated_checks if c.name != "metric_completeness"]
+                # Telemetry-based checks are not applicable here (non-project
+                # incidents have no metrics source). Drop them along with the
+                # completeness marker so the promoted result does not carry a
+                # "fail" check that contradicts status="passed".
+                updated_checks = [
+                    c
+                    for c in updated_checks
+                    if c.name not in {"metric_completeness", "health_check_endpoint"}
+                ]
                 result_obj.status = "passed"
                 result_obj.recommendation = "close"
             updated_checks.append(

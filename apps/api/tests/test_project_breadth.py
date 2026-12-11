@@ -21,7 +21,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from db.base import Base
-from db.models import Deployment, Project, SecurityFinding, Service, Tenant
+from db.models import Deployment, Project, SecurityFinding, Service, Tenant, User
 from apps.api.src.deps.db import get_db
 from apps.api.src.deps.redis import get_redis_client
 
@@ -144,16 +144,40 @@ def test_notification_rules_and_teams():
     assert r.status_code == 201, r.text
     tid = r.json()["data"]["id"]
     assert client.get("/api/v1/teams", headers=_headers(_TENANT_A)).json()["data"][0]["name"] == "backend"
-    uid = str(uuid.uuid4())
+    # Members must exist and belong to the caller's tenant.
+    uid_a = uuid.uuid4()
+    uid_b = uuid.uuid4()
+    with _Session() as db:
+        db.add(User(id=uid_a, tenant_id=_TENANT_A, email="user@example.com", role="developer"))
+        db.add(User(id=uid_b, tenant_id=_TENANT_B, email="user@example.com", role="developer"))
+        db.commit()
     r = client.post(f"/api/v1/teams/{tid}/members", headers=_eng(),
-                    json={"user_id": uid, "role": "developer"})
+                    json={"user_id": str(uid_b), "role": "developer"})
+    assert r.status_code == 404  # cross-tenant user is invisible
+    r = client.post(f"/api/v1/teams/{tid}/members", headers=_eng(),
+                    json={"user_id": str(uid_a), "role": "developer"})
     assert r.status_code == 201, r.text
     members = client.get(f"/api/v1/teams/{tid}/members",
                          headers=_headers(_TENANT_A)).json()["data"]
-    assert members[0]["user_id"] == uid
+    assert members[0]["user_id"] == str(uid_a)
     r = client.post(f"/api/v1/teams/{tid}/members", headers=_eng(),
-                    json={"user_id": uid, "role": "root"})
+                    json={"user_id": str(uid_a), "role": "root"})
     assert r.status_code == 422
+
+
+def test_github_file_preview_is_tenant_scoped_and_never_uses_global_repo():
+    pa = _seed()  # tenant A project with no repo_url configured
+    # A project belonging to another tenant must be invisible (404), not fetched.
+    r = client.get(f"/api/v1/github/file-preview?file_path=app.py&project_id={pa}",
+                   headers=_headers(_TENANT_B))
+    assert r.status_code == 404
+    # Same-tenant project without a repo returns an honest error and no URL.
+    r = client.get(f"/api/v1/github/file-preview?file_path=app.py&project_id={pa}",
+                   headers=_headers(_TENANT_A))
+    assert r.status_code == 200, r.text
+    body = r.json()["data"]
+    assert body["error"] == "project_repository_not_configured"
+    assert body["github_url"] is None
 
 
 def test_logs_proxy_unavailable_is_honest(monkeypatch):

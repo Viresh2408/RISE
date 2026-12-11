@@ -143,9 +143,9 @@ export default function ReportsPage() {
   const humanRejectedPct = num(autonomy?.human_rejected_pct ?? autonomy?.rejected_pct);
   const totalIncidents = num(autonomy?.total_incidents);
 
-  const trendData = (mttr?.trend && mttr.trend.length > 0)
-    ? mttr.trend.map((t) => ({ date: t.date, mttr: t.mttr_minutes ?? t.mttr ?? 0 }))
-    : [];
+  const trendData = (mttr?.trend ?? [])
+    .map((t) => ({ date: t.date, mttr: num(t.mttr_minutes ?? t.mttr) }))
+    .filter((t): t is { date: string; mttr: number } => t.mttr !== null);
 
   const hasAutonomyBreakdown =
     autoResolvedPct !== null && humanApprovedPct !== null && humanRejectedPct !== null;
@@ -228,8 +228,10 @@ export default function ReportsPage() {
               },
               {
                 label: 'MTTR Reduction',
-                value: mttrReduction !== null ? `-${mttrReduction}%` : '—',
-                sub: 'vs manual baseline',
+                value: mttrReduction !== null
+                  ? `${mttrReduction >= 0 ? '−' : '+'}${Math.abs(mttrReduction)}%`
+                  : '—',
+                sub: 'first vs last measured point',
                 icon: TrendingDown,
                 borderColor: 'border-l-[#15803D]',
                 textColor: 'text-[#15803D]',

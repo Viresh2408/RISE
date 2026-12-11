@@ -3,8 +3,11 @@ environment: production
 
 replicaCount: 5
 
+# Traffic-splitting requires a `track=canary` Deployment that this chart does
+# not ship yet; leave disabled so the canary Service/Ingress are not created
+# without endpoints. The deploy workflow rolls out stable with `--atomic`.
 canary:
-  enabled: true
+  enabled: false
   weight: 10
   soakPeriodMinutes: 30
   autoPromote: true

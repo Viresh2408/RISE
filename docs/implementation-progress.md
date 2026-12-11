@@ -174,8 +174,26 @@ Status: complete; full unit suite and frontend gates green.
 
 | Command/check | Actual result |
 | --- | --- |
-| `poetry run pytest -q` | **978 passed, 2 skipped, 27 deselected**, 8 warnings, 138s |
+| `poetry run pytest -q` | **982 passed, 2 skipped, 27 deselected**, 8 warnings, 133s |
 | `poetry run ruff check` (changed sources + new test) | Passed |
 | `pnpm --filter rise-dashboard test` | **36 passed**, 6 files |
 | `pnpm lint` | Passed |
 | `pnpm build` | Passed (Next.js 15.5.24) |
+
+### P1.7 — real deployment workflows (2026-12-11)
+
+`deploy-staging.yml` and `deploy-prod.yml` no longer contain placeholder/fake
+steps. Both build and push the API image to GHCR (`apps/api/Dockerfile`, context
+`.`) and roll out the complete chart in `infra/k8s/helm` with
+`helm upgrade --install --wait --atomic`, then assert `kubectl rollout status`.
+They fail closed without the Environment secrets `STAGING_KUBE_CONFIG` /
+`PROD_KUBE_CONFIG` (`PROD_DATABASE_URL` also required for migrations). Added
+`infra/k8s/helm/values-staging.yaml`; prod pre-deploy migrations run against
+`PROD_DATABASE_URL`.
+
+Honesty fixes: canary traffic splitting is disabled (`canary.enabled: false` in
+both overlays, and the prod Kustomize overlay drops the endpoints-less canary
+Ingress) because the chart ships no `track=canary` workload. Rollout safety is
+Helm `--atomic`, not a fabricated canary health gate. `infra/README.md` and
+`infra/k8s/helm/README.md` status tables were corrected — the base manifests,
+overlays, and Helm chart are complete and in use.

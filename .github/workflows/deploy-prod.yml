@@ -1,54 +1,117 @@
-# Deploy Prod Workflow
+# Deploy Production — build/push the API image and roll out the real Helm chart.
+#
+# Manual dispatch; gated by the `production` Environment's required reviewers.
+# Requires the Environment secret `PROD_KUBE_CONFIG` (base64-encoded kubeconfig).
+# The job fails closed if it is absent. `--atomic` makes Helm roll back a failed
+# rollout automatically, so there is no fabricated canary/health step here.
+#
+# Canary traffic splitting needs a `track=canary` workload, which this chart does
+# not yet ship; values-prod therefore keeps canary disabled until one exists.
 name: Deploy Production
 
 on:
   workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Image tag to deploy (defaults to the commit SHA)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE_REPOSITORY: ghcr.io/${{ github.repository_owner }}/rise-api
+  IMAGE_TAG: ${{ inputs.image_tag || github.sha }}
 
 jobs:
+  build-and-push:
+    name: Build and push API image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE_REPOSITORY }}:${{ env.IMAGE_TAG }}
+            ${{ env.IMAGE_REPOSITORY }}:prod
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
   deploy-prod:
-    name: Production Deployment (Canary 10%)
+    name: Production rollout (Helm, atomic)
+    needs: build-and-push
     runs-on: ubuntu-latest
     environment: production
-
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v4
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - name: Install Dependencies
+      - name: Install Poetry and dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install poetry
+          pipx install poetry
           poetry install --no-interaction
 
-      - name: Run Pre-Deploy DB Migrations Hook
+      - name: Configure kubeconfig
+        env:
+          KUBE_CONFIG: ${{ secrets.PROD_KUBE_CONFIG }}
         run: |
+          if [ -z "$KUBE_CONFIG" ]; then
+            echo "::error::PROD_KUBE_CONFIG is required for the production rollout."
+            exit 1
+          fi
+          mkdir -p "$HOME/.kube"
+          printf '%s' "$KUBE_CONFIG" | base64 -d > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+
+      - name: Pre-deploy DB migrations
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::PROD_DATABASE_URL is required to run migrations."
+            exit 1
+          fi
           poetry run alembic upgrade head
 
-      - name: Deploy 10% Canary Release
-        run: |
-          echo "Deploying RISE release to production with 10% canary traffic allocation..."
-          helm upgrade --install rise infra/k8s/helm -f infra/k8s/helm/values-prod.yaml --set canary.weight=10
+      - name: Lint chart
+        run: helm lint infra/k8s/helm -f infra/k8s/helm/values-prod.yaml
 
-      - name: Canary Health Check Gate (manual — no automated measurement wired)
+      - name: Deploy
         run: |
-          echo "No automated canary measurement (latency p95, error rate, queue depth) is"
-          echo "wired into this workflow yet. This step does NOT assert canary health."
-          echo "Promotion below is gated by the 'production' environment's required"
-          echo "reviewers and an operator's canary review — not by a fabricated metric."
+          helm upgrade --install rise-prod infra/k8s/helm \
+            --namespace rise-prod --create-namespace \
+            -f infra/k8s/helm/values-prod.yaml \
+            --set image.repository="$IMAGE_REPOSITORY" \
+            --set image.tag="$IMAGE_TAG" \
+            --wait --atomic --timeout 15m
 
-      - name: Promote Canary to Full Rollout
-        if: success()
-        run: |
-          echo "Promoting canary release to 100% full production traffic..."
-          helm upgrade --install rise infra/k8s/helm -f infra/k8s/helm/values-prod.yaml --set canary.weight=100
-
-      - name: Automated Rollback on Failure
-        if: failure()
-        run: |
-          echo "Canary deployment or health check failed! Triggering helm rollback..."
-          helm rollback rise
+      - name: Verify rollout
+        run: kubectl -n rise-prod rollout status deployment/rise-api --timeout=15m

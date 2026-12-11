@@ -1,0 +1,31 @@
+# Staging Helm values overlay, consumed by .github/workflows/deploy-staging.yml.
+# Staging has no provisioned IRSA/ExternalSecrets (terraform/envs/staging is not
+# instantiated), so ESO stays off and secrets are supplied out of band.
+environment: staging
+logLevel: INFO
+replicaCount: 2
+
+canary:
+  enabled: false
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 256Mi
+  limits:
+    cpu: 1000m
+    memory: 1024Mi
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 75
+
+secrets:
+  externalSecretsOperator:
+    enabled: false
+
+monitoring:
+  enabled: true
+  prometheusServiceMonitor: true

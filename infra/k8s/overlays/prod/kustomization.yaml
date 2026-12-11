@@ -3,9 +3,12 @@ kind: Kustomization
 
 namespace: rise-prod
 
+# canary-ingress.yaml is intentionally not included: it targets a
+# `track=canary` Service/workload that the base does not ship, so applying it
+# would create an Ingress with no endpoints. Add it back once a canary
+# Deployment exists.
 resources:
   - ../../base
-  - canary-ingress.yaml
 
 # Prod image (registry/tag set by CI); overrides the base rise-api:latest.
 images:

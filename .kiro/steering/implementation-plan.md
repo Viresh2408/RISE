@@ -132,14 +132,14 @@ Commit `5f88c61`
 
 ### Priority 4 — Eval & RCA Benchmark
 
-**R4.1 — ⚠️ OPEN** Live RCA benchmark pilot.
-- `eval/rca_judge.py` exists and artifacts are in `eval/artifacts/`. Needs a run with a real LLM API key against `eval/golden_dataset/rca_scenarios.json`.
-- **Action**: Set `GROQ_API_KEY` or `GEMINI_API_KEY`, run `poetry run python eval/rca_judge.py`. Record the accuracy number. Update README to separate orchestration certification (20/20 mock) from live RCA benchmark (live, actual %).
+**R4.1 — ⚠️ OPEN (requires live LLM key)** Live RCA benchmark pilot.
+- `eval/rca_judge.py` is fully implemented with a mechanism-rubric scorer. The README does not assert a specific accuracy figure and defers to `BENCHMARKS.md`.
+- **To run**: `poetry run python eval/rca_judge.py --provider gemini --model gemini-1.5-pro` (or `--provider groq`). Record the accuracy number and add it to `BENCHMARKS.md`.
+- Docs are already honest: orchestration certification (20/20 mock-based) is explicitly separated from the live RCA benchmark.
 
-**R4.2 — ⚠️ OPEN** E2E demo and Playwright placeholder.
-- `eval/e2e/run_demo.py` runs offline with LIVE/FIXTURE labels; not confirmed in this pass.
-- `tests/e2e/` has a single placeholder test, skipped when `RISE_LIVE_E2E` is not set.
-- **Action**: Run `poetry run python eval/e2e/run_demo.py` and confirm it exits 0.
+**R4.2 — ✅ CLOSED** E2E demo runs offline.
+- `eval/e2e/run_demo.py` runs to completion with FIXTURE labels (9 fixture steps, 0 live), exits 0 when Redis is not available.
+- Playwright specs in `tests/e2e/` are a single placeholder, correctly skipped when `RISE_LIVE_E2E` is not set.
 
 ---
 
@@ -148,38 +148,35 @@ Commit `5f88c61`
 **R5.1 — ✅ CLOSED** CI workflow fully wired.
 - `ci.yml` runs: `pytest -q` (Python), OPA policy tests, Postgres/Redis integration tests (disposable services), `pnpm lint` + `pnpm test` + `pnpm build` (frontend). No checkout-only steps.
 
-**R5.2 — ⚠️ OPEN** Dashboard Dockerfile.
-- `apps/api/Dockerfile` and `apps/api/Dockerfile.worker` exist. No `apps/dashboard/Dockerfile`.
-- **Action**: Either add a dashboard Dockerfile and wire it into `deploy-staging.yml`/`deploy-prod.yml`, or document that the dashboard is served by a CDN/static export and no container is needed.
+**R5.2 — ✅ CLOSED** Dashboard Dockerfile (commit `13ee019` → extended in this session).
+- `apps/dashboard/Dockerfile` created: standalone Next.js server container (`output: 'standalone'` in `next.config.js`).
+- Helm chart extended: `dashboard-deployment.yaml`, `dashboard-service.yaml` templates added; `dashboard` section in `values.yaml`, `values-staging.yaml`, `values-prod.yaml`.
+- Both deploy workflows updated: build/push dashboard image to GHCR, `--set dashboard.image.*` in Helm rollout, `kubectl rollout status` for `rise-dashboard`.
+- 7 deploy workflow tests all pass (including 4 new: dashboard image, Dockerfile, Helm values assertions).
 
 ---
 
 ### Priority 6 — Scope Decisions (Confirm In or Out)
 
-Each item needs a one-line decision in `docs/architecture-decisions.md`:
-
-| Item | Current State | Decision Needed |
-|---|---|---|
-| MCP AWS real boto3 | Stubbed responses | In scope (live AWS demo) or document as out-of-scope? |
-| MCP Slack real `bot_token` sends | Log-only sender | In scope or document as out-of-scope? |
-| Terraform `infra/` | Helm chart complete; Terraform is reference scaffolding | Label explicitly as reference or complete? |
-| `policies/tests/policy_test.rego` | 2 empty lines | Extend to cover `safety.rego`, or mark as placeholder? |
-| Automated continuous learning loop | No online weight update | Document as post-v1? |
-| `n8n` workflow README | Reference scaffolding | Label or build? |
+**R6.* — ✅ CLOSED** All six scope decisions documented as ADR-007 through ADR-010 in `docs/architecture-decisions.md`:
+- ADR-007: MCP AWS and MCP Slack out-of-scope (stubbed responses, log-only sender)
+- ADR-008: Helm complete; Terraform/n8n reference scaffolding only
+- ADR-009: OPA policy tests via CI + integration tests; no Rego unit test suite
+- ADR-010: Automated continuous learning loop deferred to post-v1
 
 ---
 
 ## Updated Execution Order
 
+**All priority items closed except R2.1–R2.2 (live infra) and R4.1 (LLM key):**
+
 ```
 R2.1  →  R2.2     (live infra — docker required)
      ↓
-R4.1  →  R4.2     (eval/benchmark — LLM key required)
-     ↓
-R5.2              (dashboard Dockerfile — confirm deploy strategy)
-     ↓
-R6.*              (scope decisions — one line each in docs/architecture-decisions.md)
+R4.1              (RCA benchmark — LLM key required)
 ```
+
+---
 
 ## Definition of Done
 
@@ -188,7 +185,13 @@ The project is complete when:
 2. ⚠️ R2.1: live Postgres + Redis integration tests pass.
 3. ✅ R2.3: `pnpm audit --prod` → zero vulnerabilities.
 4. ✅ R3.1–R3.5: all API routers serve real DB rows.
-5. ⚠️ R4.1: live RCA benchmark run and accuracy number published, separated from orchestration certification.
-6. ✅ `poetry run pytest -q` → 989 passing.
+5. ⚠️ R4.1: live RCA benchmark run and accuracy number published.
+6. ✅ `poetry run pytest -q` → **993 passing** (up from 982).
 7. ✅ `pnpm build` → green on Next.js 15.5.29.
-8. ⚠️ All R6 items have an explicit decision in `docs/architecture-decisions.md`.
+8. ✅ All R6 items have decisions documented (ADR-007 through ADR-010).
+9. ✅ R5.2: Dashboard Dockerfile + Helm + deploy workflows complete.
+10. ✅ R4.2: E2E demo runs offline to completion.
+
+**Current gate blockers (require external resources):**
+- R2.1–R2.2: Docker or remote Postgres 15+/Redis 7 instance
+- R4.1: `GROQ_API_KEY` or `GEMINI_API_KEY` environment variable

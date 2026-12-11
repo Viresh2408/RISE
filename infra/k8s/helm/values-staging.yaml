@@ -29,3 +29,26 @@ secrets:
 monitoring:
   enabled: true
   prometheusServiceMonitor: true
+
+worker:
+  enabled: true
+  replicaCount: 1
+  metrics:
+    enabled: true
+    port: 9100
+
+dashboard:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: ghcr.io/rise/rise-dashboard
+    tag: latest
+    pullPolicy: IfNotPresent
+  apiUrl: "http://rise-api:8000"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi

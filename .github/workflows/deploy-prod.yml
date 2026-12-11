@@ -1,4 +1,4 @@
-# Deploy Production — build/push the API image and roll out the real Helm chart.
+# Deploy Production — build/push the API + Dashboard images and roll out the real Helm chart.
 #
 # Manual dispatch; gated by the `production` Environment's required reviewers.
 # Requires the Environment secret `PROD_KUBE_CONFIG` (base64-encoded kubeconfig).
@@ -22,12 +22,13 @@ permissions:
   packages: write
 
 env:
-  IMAGE_REPOSITORY: ghcr.io/${{ github.repository_owner }}/rise-api
+  API_IMAGE: ghcr.io/${{ github.repository_owner }}/rise-api
+  DASHBOARD_IMAGE: ghcr.io/${{ github.repository_owner }}/rise-dashboard
   IMAGE_TAG: ${{ inputs.image_tag || github.sha }}
 
 jobs:
   build-and-push:
-    name: Build and push API image
+    name: Build and push API + Dashboard images
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -42,15 +43,27 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push
+      - name: Build and push API image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: apps/api/Dockerfile
           push: true
           tags: |
-            ${{ env.IMAGE_REPOSITORY }}:${{ env.IMAGE_TAG }}
-            ${{ env.IMAGE_REPOSITORY }}:prod
+            ${{ env.API_IMAGE }}:${{ env.IMAGE_TAG }}
+            ${{ env.API_IMAGE }}:prod
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and push Dashboard image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/dashboard/Dockerfile
+          push: true
+          tags: |
+            ${{ env.DASHBOARD_IMAGE }}:${{ env.IMAGE_TAG }}
+            ${{ env.DASHBOARD_IMAGE }}:prod
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -109,9 +122,14 @@ jobs:
           helm upgrade --install rise-prod infra/k8s/helm \
             --namespace rise-prod --create-namespace \
             -f infra/k8s/helm/values-prod.yaml \
-            --set image.repository="$IMAGE_REPOSITORY" \
-            --set image.tag="$IMAGE_TAG" \
+            --set image.repository="${{ env.API_IMAGE }}" \
+            --set image.tag="${{ env.IMAGE_TAG }}" \
+            --set dashboard.image.repository="${{ env.DASHBOARD_IMAGE }}" \
+            --set dashboard.image.tag="${{ env.IMAGE_TAG }}" \
             --wait --atomic --timeout 15m
 
-      - name: Verify rollout
+      - name: Verify API rollout
         run: kubectl -n rise-prod rollout status deployment/rise-api --timeout=15m
+
+      - name: Verify Dashboard rollout
+        run: kubectl -n rise-prod rollout status deployment/rise-dashboard --timeout=15m

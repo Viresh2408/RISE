@@ -88,6 +88,24 @@ def get_checkpointer() -> Any:
 _PG_CHECKPOINTER_CM: Any = None
 
 
+def close_checkpointer() -> None:
+    """Close the cached PostgresSaver context manager, if one is open.
+
+    Called by the standalone worker on shutdown so its Postgres connection is
+    released cleanly instead of being abandoned when the process exits.
+    """
+    global _PG_CHECKPOINTER_CM
+    cm = _PG_CHECKPOINTER_CM
+    _PG_CHECKPOINTER_CM = None
+    if cm is None:
+        return
+    try:
+        cm.__exit__(None, None, None)
+        logger.info("event_consumer: checkpointer closed")
+    except Exception as exc:  # pragma: no cover - shutdown best effort
+        logger.warning("event_consumer: checkpointer close failed: %s", exc)
+
+
 def _processed_key(entry_id: str) -> str:
     return f"{PROCESSED_PREFIX}{entry_id}"
 

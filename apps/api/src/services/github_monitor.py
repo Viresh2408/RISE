@@ -682,7 +682,12 @@ async def run_github_monitor(interval_seconds: int = 60) -> None:
         os.getenv("GITHUB_REPO", "Viresh2408/RISE"),
     )
 
-    # Run an immediate first cycle on startup
+    # Defer the first cycle by 2 seconds so the lifespan yield completes and
+    # uvicorn reports "Application startup complete" before any GitHub network
+    # calls are made. Without this the first _run_monitor_cycle() runs inside
+    # the lifespan context before yield, blocking startup for the duration of
+    # all GitHub API calls (can be 5-15s on slow connections).
+    await asyncio.sleep(2)
     await _run_monitor_cycle(patterns)
 
     while True:

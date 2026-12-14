@@ -1,0 +1,81 @@
+{{- if .Values.worker.enabled }}
+# Dedicated durable graph worker: consumes stream:events and runs the agent
+# graph with a PostgreSQL checkpointer. The API Deployment sets
+# EVENT_CONSUMER_ENABLED=0 when this worker is enabled so they do not race.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rise-api-worker
+  labels:
+    app: rise-api-worker
+    app.kubernetes.io/name: rise-api-worker
+    app.kubernetes.io/part-of: rise
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+    environment: {{ .Values.environment }}
+spec:
+  replicas: {{ .Values.worker.replicaCount }}
+  selector:
+    matchLabels:
+      app: rise-api-worker
+  template:
+    metadata:
+      labels:
+        app: rise-api-worker
+        app.kubernetes.io/name: rise-api-worker
+        app.kubernetes.io/part-of: rise
+        environment: {{ .Values.environment }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccount.name }}
+      terminationGracePeriodSeconds: {{ .Values.worker.terminationGracePeriodSeconds }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: rise-worker
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "apps.agents.src.workers.run_worker"]
+          envFrom:
+            - configMapRef:
+                name: rise-api-config
+            {{- if .Values.secrets.externalSecretsOperator.enabled }}
+            - secretRef:
+                name: rise-api-secrets
+            {{- end }}
+          env:
+            - name: EVENTS_CONSUMER_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            {{- if .Values.worker.metrics.enabled }}
+            - name: WORKER_METRICS_PORT
+              value: {{ .Values.worker.metrics.port | quote }}
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          {{- if .Values.worker.metrics.enabled }}
+          ports:
+            - name: metrics
+              containerPort: {{ .Values.worker.metrics.port }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          {{- end }}
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+{{- end }}

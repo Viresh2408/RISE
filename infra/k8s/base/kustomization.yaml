@@ -11,3 +11,5 @@ resources:
   - deployment.yaml
   - service.yaml
   - hpa.yaml
+  - worker-deployment.yaml
+  - worker-service.yaml

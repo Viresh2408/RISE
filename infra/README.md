@@ -14,10 +14,10 @@ _reference scaffolding_ as a documented design placeholder, **not** deployable I
 | `terraform/envs/prod/` | Working (plan-able) | Full module wiring; no `terraform.tfvars` committed (supply your own). |
 | `terraform/modules/{vpc,eks,iam_roles}/` | Working (plan-able) | Reusable modules consumed by dev/prod. |
 | `terraform/envs/staging/` | **Reference scaffolding** | No `.tf`; clone `dev/` to instantiate. |
-| `k8s/base/` | Working manifests | ServiceAccount, ConfigMap, Deployment, Service, HPA. Render with `kubectl kustomize infra/k8s/base`. |
+| `k8s/base/` | Working manifests | ServiceAccount, ConfigMap, API Deployment/Service/HPA, and the durable graph worker Deployment + metrics Service. Render with `kubectl kustomize infra/k8s/base`. |
 | `k8s/overlays/staging/` | Working manifests | Namespace, image, replicas, HPA patch, IRSA annotation; no canary. |
 | `k8s/overlays/prod/` | Working manifests | Base + prod patches. Canary Ingress is intentionally omitted until a `track=canary` workload exists. |
-| `k8s/helm/` | Working chart | `Chart.yaml`, `templates/`, `values.yaml`, `values-staging.yaml`, `values-prod.yaml`. Validated with `helm lint` in the deploy workflows. |
+| `k8s/helm/` | Working chart | `Chart.yaml`, `templates/`, `values.yaml`, `values-staging.yaml`, `values-prod.yaml`, optional worker Deployment/Service/ServiceMonitor. Validated with `helm lint` in the deploy workflows. |
 | `k8s/external-secrets/` | **Reference scaffolding** | README only. |
 | `monitoring/` | Working config | Prometheus alerts, Grafana dashboards (JSON), Langfuse config. |
 | `n8n-workflows/` | **Reference scaffolding** | READMEs only — no exported workflow JSON. |

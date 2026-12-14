@@ -1,0 +1,17 @@
+{{- if and .Values.worker.enabled .Values.worker.metrics.enabled .Values.monitoring.enabled .Values.monitoring.prometheusServiceMonitor }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: rise-api-worker
+  labels:
+    {{- include "rise-api.labels" . | nindent 4 }}
+    app: rise-api-worker-metrics
+spec:
+  selector:
+    matchLabels:
+      app: rise-api-worker-metrics
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+{{- end }}

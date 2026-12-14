@@ -1,0 +1,16 @@
+# Metrics/health endpoint for the durable graph worker (Prometheus scrape target
+# and k8s probe backend). Separate from the API Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: rise-api-worker-metrics
+  labels:
+    app: rise-api-worker-metrics
+spec:
+  type: ClusterIP
+  selector:
+    app: rise-api-worker
+  ports:
+    - name: metrics
+      port: 9100
+      targetPort: metrics

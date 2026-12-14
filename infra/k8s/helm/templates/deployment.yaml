@@ -38,6 +38,12 @@ spec:
             - secretRef:
                 name: rise-api-secrets
             {{- end }}
+          {{- if .Values.worker.enabled }}
+          # The dedicated worker Deployment owns stream:events consumption.
+          env:
+            - name: EVENT_CONSUMER_ENABLED
+              value: "0"
+          {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

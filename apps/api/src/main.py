@@ -117,6 +117,12 @@ def _validate_github_configuration() -> None:
         )
 
     if has_token:
+        # Skip the network probe in local/dev/test environments to avoid blocking
+        # startup with synchronous httpx calls. The probe only matters in
+        # staging/production where a misconfigured token would block real incident
+        # remediation. Local developers have already proven the token works.
+        if not is_prod_env:
+            return
         try:
             import httpx
             resp = httpx.get(
@@ -280,6 +286,13 @@ import logging
 _lifespan_logger = logging.getLogger(__name__)
 
 
+def _event_consumer_enabled() -> bool:
+    """Whether this process should run the in-process stream:events consumer."""
+    return os.getenv("EVENT_CONSUMER_ENABLED", "1").strip().lower() not in {
+        "0", "false", "no", "off",
+    }
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     """FastAPI lifespan — start monitors on boot, cancel on shutdown."""
@@ -292,16 +305,32 @@ async def _lifespan(app: FastAPI):
     detect_interval = int(os.getenv("DETECTION_LOOP_INTERVAL_SECONDS", "60"))
     detection_task = asyncio.create_task(run_detection_loop(interval_seconds=detect_interval))
     _lifespan_logger.info("[Lifespan] Detection loop started (interval=%ds)", detect_interval)
-    consumer_task = asyncio.create_task(_run_event_consumer())
-    _lifespan_logger.info("[Lifespan] Event consumer started (stream:events -> graph)")
+    # A dedicated worker Deployment consumes stream:events in production. Keep
+    # the in-process consumer for local/dev unless explicitly disabled, so an
+    # API replica and the worker never race the same group unnecessarily.
+    consumer_enabled = _event_consumer_enabled()
+    consumer_task = asyncio.create_task(_run_event_consumer()) if consumer_enabled else None
+    if consumer_enabled:
+        _lifespan_logger.info("[Lifespan] Event consumer started (stream:events -> graph)")
+    else:
+        _lifespan_logger.info(
+            "[Lifespan] In-process event consumer disabled; run the standalone worker"
+        )
     repo_interval = int(os.getenv("REPO_MONITOR_INTERVAL_SECONDS", "300"))
     repo_task = asyncio.create_task(run_repo_monitor_loop(interval_seconds=repo_interval))
     _lifespan_logger.info("[Lifespan] Repo monitor started (interval=%ds)", repo_interval)
     try:
         yield
     finally:
-        for task, name in ((monitor_task, "GitHub monitor"), (detection_task, "Detection loop"),
-                           (consumer_task, "Event consumer"), (repo_task, "Repo monitor")):
+        tasks = [
+            (monitor_task, "GitHub monitor"),
+            (detection_task, "Detection loop"),
+            (consumer_task, "Event consumer"),
+            (repo_task, "Repo monitor"),
+        ]
+        for task, name in tasks:
+            if task is None:
+                continue
             task.cancel()
             try:
                 await task

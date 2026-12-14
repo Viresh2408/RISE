@@ -37,6 +37,10 @@ spec:
           envFrom:
             - configMapRef:
                 name: rise-api-config
+          # The rise-api-worker Deployment owns stream:events consumption.
+          env:
+            - name: EVENT_CONSUMER_ENABLED
+              value: "0"
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

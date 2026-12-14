@@ -5,6 +5,17 @@
 **Repository:** `/mnt/c/Project/RISE`  
 **Implementation rule:** No application-code, infrastructure, dependency, migration, or configuration changes should be started from this plan until the project owner approves it.
 
+> **Status reconciliation (2026-12-13).** This file is a historical plan from
+> 2026-10-06, retained for context; `docs/implementation-progress.md` remains the
+> canonical status source. Several phases recorded here as pending have since
+> shipped and been verified against the code. In particular, **Phase 1 (durable
+> event-to-graph workers + PostgreSQL checkpoints)** and **Phase 2 (exact persisted
+> plan + grounded real-PR remediation)** are implemented: `run_worker.py` with a
+> fail-closed `PostgresSaver` (MemorySaver only on explicit local/test paths), and
+> `commit_remediation_to_github(validated_diff=...)` consuming the grounded diff
+> with plan-hash and `{repo}:{target_file}` resource-lock enforcement. Database
+> migrations are now at head `0013_project_insights` (not 0007).
+
 ## 1. Purpose
 
 This document records the current implementation state of RISE and defines the ordered work required to complete the remaining product, safety, integration, testing, and deployment work.

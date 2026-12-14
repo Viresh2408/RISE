@@ -6,7 +6,9 @@ Implements:
 - ROLE_HIERARCHY: maps a minimum required role to the full set of roles that satisfy it.
 - get_current_user(): FastAPI dependency that verifies the Bearer JWT and returns UserContext.
 - require_role(min_role): FastAPI dependency factory enforcing RBAC; raises 403 on failure.
-- verify_webhook_signature(source): stub dependency for per-source webhook auth.
+- verify_webhook_signature(source): factory dependency that dispatches to the real
+  per-source verifiers (SNS/Alertmanager/GitHub/Slack) in
+  ``apps.api.src.services.ingestion.signature_verifier``; it is not a stub.
 
 JWT Algorithm Note
 ------------------

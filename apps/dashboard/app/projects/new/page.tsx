@@ -43,6 +43,23 @@ function deriveName(raw: string): string {
   return '';
 }
 
+/** Optional live website / health endpoint. Must be an absolute http(s) URL;
+ *  this is the target RISE polls for 5xx during monitoring. Empty is allowed. */
+function clientWebsiteError(raw: string): string | null {
+  const value = raw.trim();
+  if (!value) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return 'Enter an absolute URL, e.g. https://shop.example.com/health.';
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return 'Use an http:// or https:// URL.';
+  }
+  return null;
+}
+
 function errorMessage(err: unknown, fallback: string) {
   return err instanceof ApiError || err instanceof Error ? err.message : fallback;
 }
@@ -57,8 +74,10 @@ export default function NewProjectRepositoryFirst() {
   const [nameTouched, setNameTouched] = useState(false);
   const [environment, setEnvironment] = useState('production');
   const [description, setDescription] = useState('');
+  const [websiteUrl, setWebsiteUrl] = useState('');
   const [phase, setPhase] = useState<Phase>('idle');
   const [fieldError, setFieldError] = useState<string | null>(null);
+  const [websiteError, setWebsiteError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [createdProjectId, setCreatedProjectId] = useState<string | null>(null);
   const [duplicateProjectId, setDuplicateProjectId] = useState<string | null>(null);
@@ -84,6 +103,11 @@ export default function NewProjectRepositoryFirst() {
       setFieldError(urlError);
       return;
     }
+    const siteError = clientWebsiteError(websiteUrl);
+    if (siteError) {
+      setWebsiteError(siteError);
+      return;
+    }
     const trimmedName = name.trim();
     if (!trimmedName) {
       setFieldError(null);
@@ -92,6 +116,7 @@ export default function NewProjectRepositoryFirst() {
     }
 
     setFieldError(null);
+    setWebsiteError(null);
     setFormError(null);
     setDuplicateProjectId(null);
 
@@ -100,10 +125,12 @@ export default function NewProjectRepositoryFirst() {
       // 1. Project record.
       setPhase('creating');
       const trimmedDescription = description.trim();
+      const trimmedWebsite = websiteUrl.trim();
       const project = await apiClient.createProject(token, {
         name: trimmedName,
         environment,
         ...(trimmedDescription ? { description: trimmedDescription } : {}),
+        ...(trimmedWebsite ? { website_url: trimmedWebsite } : {}),
       });
       projectId = project.id;
       setCreatedProjectId(projectId);
@@ -217,6 +244,30 @@ export default function NewProjectRepositoryFirst() {
               />
             </label>
           </div>
+
+          <label className="mt-4 block text-sm font-medium" htmlFor="website-url">
+            Live website / health URL <span className="font-normal text-[#475569]">(optional)</span>
+            <input
+              id="website-url"
+              value={websiteUrl}
+              onChange={(event) => { setWebsiteUrl(event.target.value); if (websiteError) setWebsiteError(null); }}
+              className={`${inputClass} ${websiteError ? 'border-[#B42318]' : ''}`}
+              placeholder="https://shop.example.com/health"
+              autoComplete="url"
+              aria-invalid={websiteError ? true : undefined}
+              aria-describedby={websiteError ? 'website-url-error' : 'website-url-hint'}
+            />
+          </label>
+          {websiteError ? (
+            <p id="website-url-error" className="mt-1 text-sm text-[#B42318]" role="alert">
+              {websiteError}
+            </p>
+          ) : (
+            <p id="website-url-hint" className="mt-1 text-xs text-[#475569]">
+              The live endpoint RISE polls for 5xx while monitoring. Leave blank if the
+              project has no running site.
+            </p>
+          )}
 
           {busy && (
             <div className="mt-4 rounded-lg bg-[#E8F0FE] p-4 text-sm text-[#155EEF]" role="status" aria-live="polite">

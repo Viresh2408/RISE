@@ -124,6 +124,9 @@ class ProjectCreateRequest(BaseModel):
     tags: list[str] = Field(default_factory=list)
     repo_url: Optional[str] = None
     default_branch: Optional[str] = None
+    # The live website/health endpoint RISE polls for 5xx (stored as
+    # health_config.url). Optional — repos without a running site may omit it.
+    website_url: Optional[str] = None
 
 
 class ProjectPatchRequest(BaseModel):
@@ -171,6 +174,30 @@ def _validate_repo_url(repo_url: str) -> str:
         ) from exc
 
 
+def _validate_website_url(raw: str) -> str:
+    """Validate the live website/health endpoint (http/https only, absolute).
+
+    Stored as ``health_config.url`` and polled by the detection loop for 5xx.
+    """
+    from urllib.parse import urlparse
+
+    value = (raw or "").strip()
+    parsed = urlparse(value)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "VALIDATION_ERROR",
+                "message": (
+                    "Website URL must be an absolute http:// or https:// URL, "
+                    "e.g. https://shop.example.com/health."
+                ),
+                "details": {},
+            },
+        )
+    return value
+
+
 def _duplicate_repo_project(
     db: Session, tenant_id: uuid.UUID, canonical_url: str, exclude_id: Any = None
 ) -> Optional[Project]:
@@ -213,6 +240,9 @@ async def create_project(
                     "details": {"project_id": str(dup.id)},
                 },
             )
+    health_config: dict[str, Any] = {}
+    if req.website_url:
+        health_config["url"] = _validate_website_url(req.website_url)
     row = Project(
         tenant_id=tenant_id,
         name=req.name.strip(),
@@ -223,7 +253,7 @@ async def create_project(
         default_branch=req.default_branch or "main",
         deploy_config={},
         runtime_config={},
-        health_config={},
+        health_config=health_config,
         status="onboarding",
         created_by=actor_uuid,
     )

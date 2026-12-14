@@ -451,7 +451,7 @@ export const apiClient = {
   getProject: (token: string, projectId: string) =>
     request<ProjectDTO>(`/projects/${projectId}`, { method: 'GET', token }),
 
-  createProject: (token: string, data: { name: string; environment: string; description?: string }) =>
+  createProject: (token: string, data: { name: string; environment: string; description?: string; website_url?: string }) =>
     request<ProjectDTO>('/projects', { method: 'POST', token, body: JSON.stringify(data) }),
 
   connectProjectRepo: (token: string, projectId: string, repoUrl: string, defaultBranch = 'main') =>

@@ -111,20 +111,23 @@ targets and fail-closed outcomes.
    have not been executed locally against live services. Explicit test connection
    variables are `RISE_INTEGRATION_DATABASE_URL`,
    `RISE_INTEGRATION_APP_PASSWORD`, and `RISE_INTEGRATION_REDIS_URL`.
-2. **Framework upgrade decision**: `pnpm audit --prod` reports **38 vulnerabilities**
-   (3 critical, 14 high, 17 moderate, 4 low). The two critical Next.js RCE advisories
-   GHSA-p293-qw3h-jr36 and GHSA-2xp9-vwfh-vxw4 require **Next.js >=15.5.24**.
-   This needs a compatible Next.js/React-stack migration from the current Next.js
-   14 / React 18 dashboard, plus a fresh dependency audit and build.
-3. **Build gate**: standalone TypeScript checking passes, but the Next.js build
-   worker does not finish in this WSL environment. No lint/type-check bypass was
-   added to the application or CI. Recheck the migrated stack using the CI Node
-   runtime or an isolated build container once the Docker engine is available.
+2. **Framework upgrade decision** — **RESOLVED (2026-12-13).** The dashboard now
+   runs **Next.js 15.5.29 / React 19.3.0** (`apps/dashboard/package.json`), which
+   clears the two critical Next.js RCE advisories (GHSA-p293-qw3h-jr36,
+   GHSA-2xp9-vwfh-vxw4; both required >=15.5.24). CI should still record a fresh
+   `pnpm audit --prod` result; the upgrade itself has landed.
+3. **Build gate** — **RESOLVED (2026-12-13).** `pnpm build` completes with exit 0
+   (16 routes prerendered/SSR) on Next.js 15.5.29. The earlier "build worker does
+   not finish" observation was specific to a WSL environment no longer in use.
 
 ### Subsequent approved phases
 
-2. Durable workers and PostgreSQL checkpoints.
-3. Exact persisted-plan execution and reviewed patch/hash binding.
+2. Durable workers and PostgreSQL checkpoints. — **implemented** (2026-12-13
+   reconciliation): `run_worker.py` with fail-closed `PostgresSaver`; kustomize +
+   Helm worker Deployment/Service/ServiceMonitor; API `EVENT_CONSUMER_ENABLED=0`.
+3. Exact persisted-plan execution and reviewed patch/hash binding. — **implemented**
+   (2026-12-13 reconciliation): `commit_remediation_to_github(validated_diff=...)`
+   with plan-hash and `{repo}:{target_file}` resource-lock enforcement.
 4. Evidence-based live verification and recovery criteria.
 5. Persistent integrations and authorized ChatOps.
 6. Truthful API/reporting and knowledge workflows.

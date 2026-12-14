@@ -97,6 +97,25 @@ def test_crud_roundtrip():
     assert r.status_code == 404
 
 
+def test_create_project_with_website_url_sets_health_config():
+    p = _create(website_url="https://shop.example.com/health")
+    assert p["health_config"]["url"] == "https://shop.example.com/health"
+
+
+def test_create_project_rejects_invalid_website_url():
+    r = client.post(
+        "/api/v1/projects",
+        headers=_headers(_TENANT_A),
+        json={
+            "name": "shop",
+            "environment": "production",
+            "website_url": "ftp://shop.example.com",
+        },
+    )
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
 def test_cross_tenant_isolation():
     p = _create()
     r = client.get(f"/api/v1/projects/{p['id']}", headers=_headers(_TENANT_B))

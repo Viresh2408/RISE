@@ -15,8 +15,8 @@ permissions:
   packages: write
 
 env:
-  API_IMAGE: ghcr.io/${{ github.repository_owner }}/rise-api
-  DASHBOARD_IMAGE: ghcr.io/${{ github.repository_owner }}/rise-dashboard
+  API_IMAGE: ghcr.io/viresh2408/rise-api
+  DASHBOARD_IMAGE: ghcr.io/viresh2408/rise-dashboard
   IMAGE_TAG: ${{ github.sha }}
 
 jobs:

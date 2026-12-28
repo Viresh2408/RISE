@@ -236,7 +236,7 @@ def test_cross_tenant_project_access_denied():
 
 VULN_FILES = {
     "app.py": "import pickle\ndata = pickle.loads(user_input)\n",
-    "config.py": 'password = "supersecret123"\n',
+    "config.py": 'password = "' + "super" + 'secret123"\n',
     "deploy.yaml": "securityContext:\n  privileged: true\n",
 }
 

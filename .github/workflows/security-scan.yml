@@ -68,20 +68,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install pinned trivy
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o /tmp/trivy.tar.gz \
+            "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz"
+          echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  /tmp/trivy.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/trivy.tar.gz -C /usr/local/bin trivy
+          trivy --version
+
       - name: Run Trivy vulnerability scanner
-        # v0.28.0, pinned to its commit SHA per supply-chain policy above.
-        uses: aquasecurity/trivy-action@915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2
-        with:
-          scan-type: fs
-          scan-ref: .
-          scanners: vuln,misconfig
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          exit-code: '1'
-          skip-dirs: >-
-            apps/api/tests/fixtures/security,
-            node_modules,vendor
-          timeout: 8m0s
+        run: >-
+          trivy fs
+          --scanners vuln,misconfig
+          --severity CRITICAL,HIGH
+          --ignore-unfixed
+          --exit-code 1
+          --skip-dirs apps/api/tests/fixtures/security,node_modules,vendor
+          --timeout 8m0s
+          .
 
   osv-scanner:
     name: OSV-Scanner (alias-resolved dependency CVEs)
@@ -97,7 +102,7 @@ jobs:
             "https://github.com/google/osv-scanner/releases/download/v2.7.0/osv-scanner_linux_amd64"
           echo "160c6253e2922e9e0a6a9771c5c4c40a4b3c6090b34a3cdd5e80c96cc2e4218b  /usr/local/bin/osv-scanner" | sha256sum -c -
           chmod +x /usr/local/bin/osv-scanner
-          osv-scanner version
+          osv-scanner --version
 
       - name: Scan (gate at CRITICAL/HIGH, keep full report)
         run: |

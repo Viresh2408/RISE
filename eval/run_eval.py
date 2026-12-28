@@ -846,6 +846,11 @@ class EvaluationHarness:
         live: bool = False,
         provider: Optional[str] = None,
         model: Optional[str] = None,
+        scenario_ids: Optional[List[int]] = None,
+        concurrency: int = 1,
+        min_interval_s: float = 2.0,
+        max_retries: int = 4,
+        base_backoff_s: float = 2.0,
     ) -> bool:
         """Run the RCA benchmark pilot.
 
@@ -872,6 +877,11 @@ class EvaluationHarness:
                 provider=provider,
                 model=model,
                 artifacts_dir=artifacts_dir,
+                scenario_ids=scenario_ids,
+                concurrency=concurrency,
+                min_interval_s=min_interval_s,
+                max_retries=max_retries,
+                base_backoff_s=base_backoff_s,
             )
 
         # Stub when rca_judge.py is not yet present
@@ -931,6 +941,20 @@ def _build_arg_parser() -> "argparse.ArgumentParser":
         default=None,
         help="Model name for live RCA benchmark (e.g. gemini-1.5-pro, gpt-4o).",
     )
+    p.add_argument(
+        "--scenario-ids",
+        default=None,
+        help="Comma-separated golden scenario IDs (subset rerun only).",
+    )
+    p.add_argument(
+        "--rerun-errored-from",
+        default=None,
+        help="Path to a prior rca-benchmark-report.json; rerun only its ERROR scenarios.",
+    )
+    p.add_argument("--concurrency", type=int, default=1, help="Bounded scenario concurrency.")
+    p.add_argument("--min-interval", type=float, default=2.0, help="Min seconds between LLM calls.")
+    p.add_argument("--max-retries", type=int, default=4, help="Retries on transient/rate-limit errors.")
+    p.add_argument("--base-backoff", type=float, default=2.0, help="Exponential backoff base seconds.")
     return p
 
 
@@ -956,12 +980,31 @@ if __name__ == "__main__":
         all_passed = all_passed and ok
 
     if args.mode in ("rca", "all"):
+        scenario_ids = (
+            [int(x.strip()) for x in args.scenario_ids.split(",") if x.strip()]
+            if args.scenario_ids
+            else None
+        )
+        if args.rerun_errored_from:
+            with open(args.rerun_errored_from, "r", encoding="utf-8") as _fh:
+                _prior = json.load(_fh)
+            _errored = [
+                int(s["scenario_id"])
+                for s in _prior.get("scores", [])
+                if s.get("error")
+            ]
+            scenario_ids = sorted(set(scenario_ids or []) | set(_errored))
         ok = asyncio.run(
             harness.run_rca_pilot(
                 run_id=run_id,
                 live=args.live,
                 provider=args.provider,
                 model=args.model,
+                scenario_ids=scenario_ids,
+                concurrency=args.concurrency,
+                min_interval_s=args.min_interval,
+                max_retries=args.max_retries,
+                base_backoff_s=args.base_backoff,
             )
         )
         all_passed = all_passed and ok

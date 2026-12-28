@@ -1,0 +1,87 @@
+{
+  "started_at": "2026-12-27T15:37:58.164690+00:00",
+  "mode": "live-staging-certification",
+  "required_env": [
+    "RISE_LIVE_API_URL",
+    "RISE_LIVE_API_TOKEN",
+    "RISE_LIVE_PROMETHEUS_URL",
+    "RISE_LIVE_LOKI_URL",
+    "RISE_LIVE_HEALTH_URL",
+    "RISE_AUTHORIZED_REPO",
+    "RISE_LIVE_KUBECONFIG",
+    "RISE_LIVE_TENANT_ID"
+  ],
+  "optional_env": [
+    "RISE_LIVE_ALERTMANAGER_URL",
+    "RISE_LIVE_OPA_URL",
+    "RISE_LIVE_DASHBOARD_URL"
+  ],
+  "missing_env": [
+    "RISE_LIVE_API_URL",
+    "RISE_LIVE_API_TOKEN",
+    "RISE_LIVE_PROMETHEUS_URL",
+    "RISE_LIVE_LOKI_URL",
+    "RISE_LIVE_HEALTH_URL",
+    "RISE_AUTHORIZED_REPO",
+    "RISE_LIVE_KUBECONFIG",
+    "RISE_LIVE_TENANT_ID"
+  ],
+  "checks": {
+    "api_health": {
+      "STATUS": "BLOCKED",
+      "reason": "missing env: RISE_LIVE_API_URL, RISE_LIVE_API_TOKEN, RISE_LIVE_PROMETHEUS_URL, RISE_LIVE_LOKI_URL, RISE_LIVE_HEALTH_URL, RISE_AUTHORIZED_REPO, RISE_LIVE_KUBECONFIG, RISE_LIVE_TENANT_ID"
+    },
+    "monitoring_sources": {
+      "STATUS": "BLOCKED",
+      "reason": "missing env: RISE_LIVE_API_URL, RISE_LIVE_API_TOKEN, RISE_LIVE_PROMETHEUS_URL, RISE_LIVE_LOKI_URL, RISE_LIVE_HEALTH_URL, RISE_AUTHORIZED_REPO, RISE_LIVE_KUBECONFIG, RISE_LIVE_TENANT_ID"
+    },
+    "website_health": {
+      "STATUS": "BLOCKED",
+      "reason": "missing env: RISE_LIVE_API_URL, RISE_LIVE_API_TOKEN, RISE_LIVE_PROMETHEUS_URL, RISE_LIVE_LOKI_URL, RISE_LIVE_HEALTH_URL, RISE_AUTHORIZED_REPO, RISE_LIVE_KUBECONFIG, RISE_LIVE_TENANT_ID"
+    },
+    "authenticated_api": {
+      "STATUS": "BLOCKED",
+      "reason": "missing env: RISE_LIVE_API_URL, RISE_LIVE_API_TOKEN, RISE_LIVE_PROMETHEUS_URL, RISE_LIVE_LOKI_URL, RISE_LIVE_HEALTH_URL, RISE_AUTHORIZED_REPO, RISE_LIVE_KUBECONFIG, RISE_LIVE_TENANT_ID"
+    },
+    "concurrency": {
+      "STATUS": "BLOCKED",
+      "reason": "missing env: RISE_LIVE_API_URL, RISE_LIVE_API_TOKEN, RISE_LIVE_PROMETHEUS_URL, RISE_LIVE_LOKI_URL, RISE_LIVE_HEALTH_URL, RISE_AUTHORIZED_REPO, RISE_LIVE_KUBECONFIG, RISE_LIVE_TENANT_ID"
+    },
+    "resource_utilization": {
+      "STATUS": "BLOCKED",
+      "reason": "missing env: RISE_LIVE_API_URL, RISE_LIVE_API_TOKEN, RISE_LIVE_PROMETHEUS_URL, RISE_LIVE_LOKI_URL, RISE_LIVE_HEALTH_URL, RISE_AUTHORIZED_REPO, RISE_LIVE_KUBECONFIG, RISE_LIVE_TENANT_ID"
+    },
+    "audit_chain": {
+      "STATUS": "BLOCKED",
+      "reason": "missing env: RISE_LIVE_API_URL, RISE_LIVE_API_TOKEN, RISE_LIVE_PROMETHEUS_URL, RISE_LIVE_LOKI_URL, RISE_LIVE_HEALTH_URL, RISE_AUTHORIZED_REPO, RISE_LIVE_KUBECONFIG, RISE_LIVE_TENANT_ID"
+    }
+  },
+  "remediation_steps": {
+    "detection_and_rca": {
+      "STATUS": "BLOCKED",
+      "reason": "missing live environment"
+    },
+    "grounded_remediation_plan": {
+      "STATUS": "BLOCKED",
+      "reason": "missing live environment"
+    },
+    "human_approval_and_policy": {
+      "STATUS": "BLOCKED",
+      "reason": "missing live environment"
+    },
+    "actual_remediation_execution": {
+      "STATUS": "BLOCKED",
+      "reason": "missing live environment"
+    },
+    "independent_verification": {
+      "STATUS": "BLOCKED",
+      "reason": "missing live environment"
+    },
+    "incident_resolution": {
+      "STATUS": "BLOCKED",
+      "reason": "missing live environment"
+    }
+  },
+  "verdict": "BLOCKED",
+  "reason": "Missing required live environment configuration; no network calls made"
+}

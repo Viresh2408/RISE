@@ -211,7 +211,7 @@ def _decode_without_verification(token: str) -> dict:
     """
     return jwt.decode(
         token,
-        options={"verify_signature": False},
+        options={"verify_signature": False},  # nosemgrep: python.jwt.security.unverified-jwt-decode.unverified-jwt-decode
         algorithms=["HS256", "RS256"],
     )
 

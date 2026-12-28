@@ -13,7 +13,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from db.base import Base
-from db.models import Alert, AlertRule, Project, SecurityFinding, Tenant
+from db.models import Alert, AlertRule, Project, RepoFinding, Tenant
 from apps.api.src.deps import UserContext
 from apps.api.src.routers.alerts import get_alert
 from apps.api.src.routers.projects import get_project_narrative
@@ -167,14 +167,18 @@ def test_narrative_history_makes_cached_row_stale(db):
     asyncio.run(generate_project_insight(db, project, TENANT, gateway=_Gateway()))
 
     db.add(
-        SecurityFinding(
+        RepoFinding(
             id=uuid.uuid4(),
             tenant_id=TENANT,
             project_id=project.id,
-            severity="high",
-            package="requests",
-            cve="CVE-2024-0001",
-            runtime_impact="Observed at runtime.",
+            fingerprint="h" * 64,
+            rule_id="osv:pypi/requests/CVE-2024-0001",
+            category="dependency_vulnerability",
+            severity="SEV2",
+            title="CVE-2024-0001: requests 2.0.0",
+            evidence={"scanner": "osv-scanner", "pkg": "requests",
+                      "vuln_id": "CVE-2024-0001"},
+            status="open",
         )
     )
     db.commit()

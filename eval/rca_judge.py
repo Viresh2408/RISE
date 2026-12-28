@@ -72,10 +72,12 @@ import json
 import logging
 import math
 import os
+import random
 import re
 import sys
 import time
 import uuid
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -255,6 +257,8 @@ class RubricScore:
     llm_judge_confidence: Optional[float] = None
     llm_judge_citations: List[str] = field(default_factory=list)
     llm_judge_citations_grounded: Optional[bool] = None
+    retry_count: int = 0
+    rate_limited: bool = False
     error: Optional[str] = None
 
 
@@ -295,6 +299,8 @@ class BenchmarkReport:
     release_eligible: bool = False
     # Human-readable reasons the release gate is (not) satisfied.
     release_gate_reasons: List[str] = field(default_factory=list)
+    total_retries: int = 0
+    rate_limited_scenarios: int = 0
     summary: str = ""
 
 
@@ -556,6 +562,121 @@ async def _run_agents_on_scenario(
 
 
 # ---------------------------------------------------------------------------
+# Rate-limit handling: request pacing, bounded concurrency, retry/backoff
+# ---------------------------------------------------------------------------
+
+_current_scenario: ContextVar[Optional[int]] = ContextVar(
+    "rca_benchmark_scenario", default=None
+)
+
+_RATE_LIMIT_MARKERS = (
+    "429",
+    "rate limit",
+    "rate_limit",
+    "ratelimit",
+    "too many requests",
+    "quota",
+    "resource_exhausted",
+)
+_TRANSIENT_MARKERS = _RATE_LIMIT_MARKERS + (
+    "500",
+    "502",
+    "503",
+    "504",
+    "temporarily unavailable",
+    "overloaded",
+    "timeout",
+    "timed out",
+    "connection reset",
+    "connection error",
+)
+_RETRY_AFTER_RE = re.compile(r"retry[-_ ]?after[\"':= ]+(\d+(?:\.\d+)?)", re.IGNORECASE)
+
+
+def _classify_llm_error(exc: BaseException) -> Tuple[bool, bool]:
+    """Return (is_transient, is_rate_limit) from an LLM gateway exception."""
+    parts = [str(exc), str(exc.__cause__ or "")]
+    parts.extend(str(e) for e in getattr(exc, "last_errors", []) or [])
+    text = " ".join(parts).lower()
+    is_rate = any(marker in text for marker in _RATE_LIMIT_MARKERS)
+    return (is_rate or any(marker in text for marker in _TRANSIENT_MARKERS), is_rate)
+
+
+def _retry_after_seconds(exc: BaseException) -> float:
+    parts = [str(exc), str(exc.__cause__ or "")]
+    parts.extend(str(e) for e in getattr(exc, "last_errors", []) or [])
+    matches = _RETRY_AFTER_RE.findall(" ".join(parts))
+    return min(120.0, max(float(m) for m in matches)) if matches else 0.0
+
+
+class _PacedGateway:
+    """Wrap a real LLMGateway with global request pacing and bounded retries.
+
+    Rate-limited or transient provider failures are retried with exponential
+    backoff + jitter. Permanent errors (401/403, invalid schema) are never
+    retried. A scenario that exhausts retries stays an ERROR/FAIL — never a PASS.
+    """
+
+    def __init__(
+        self,
+        inner: Any,
+        *,
+        min_interval_s: float = 2.0,
+        max_retries: int = 4,
+        base_backoff_s: float = 2.0,
+        max_backoff_s: float = 60.0,
+    ) -> None:
+        self._inner = inner
+        self.min_interval_s = max(0.0, min_interval_s)
+        self.max_retries = max(0, max_retries)
+        self.base_backoff_s = max(0.1, base_backoff_s)
+        self.max_backoff_s = max(self.base_backoff_s, max_backoff_s)
+        self._lock = asyncio.Lock()
+        self._next_allowed = 0.0
+        self.retries_by_scenario: Dict[int, Dict[str, Any]] = {}
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+    async def call_structured(
+        self, prompt: str, output_schema: type[BaseModel], db: Any = None
+    ) -> Any:
+        scenario_id = _current_scenario.get()
+        for attempt in range(self.max_retries + 1):
+            async with self._lock:
+                wait = max(0.0, self._next_allowed - time.monotonic())
+                if wait > 0:
+                    await asyncio.sleep(wait)
+                self._next_allowed = time.monotonic() + self.min_interval_s
+            try:
+                return await self._inner.call_structured(prompt, output_schema, db=db)
+            except Exception as exc:  # noqa: BLE001 — classify gateway failures
+                transient, is_rate = _classify_llm_error(exc)
+                if not transient or attempt >= self.max_retries:
+                    raise
+                backoff = min(self.max_backoff_s, self.base_backoff_s * (2**attempt))
+                delay = max(backoff, _retry_after_seconds(exc))
+                delay += random.uniform(0.0, 0.5)
+                if scenario_id is not None:
+                    stats = self.retries_by_scenario.setdefault(
+                        scenario_id, {"count": 0, "rate_limited": False}
+                    )
+                    stats["count"] += 1
+                    stats["rate_limited"] = stats["rate_limited"] or is_rate
+                logger.warning(
+                    "Transient LLM failure on scenario %s (attempt %d/%d, rate_limit=%s): "
+                    "retrying after %.1fs",
+                    scenario_id,
+                    attempt + 1,
+                    self.max_retries + 1,
+                    is_rate,
+                    delay,
+                )
+                await asyncio.sleep(delay)
+        raise RuntimeError("unreachable")  # pragma: no cover
+
+
+# ---------------------------------------------------------------------------
 # Provider gateway factory for live mode
 # ---------------------------------------------------------------------------
 
@@ -610,6 +731,7 @@ def _build_live_gateway(provider: str, model: str) -> Any:
         )
         usage_events.append(
             {
+                "scenario_id": _current_scenario.get(),
                 "provider": ev.get("provider"),
                 "model": ev.get("model"),
                 "input_tokens": it,
@@ -685,10 +807,12 @@ def _write_markdown_report(report: "BenchmarkReport", path: str) -> None:
         f"({report.passed}/{report.total} passed)  ",
         f"95% CI (Wilson): {report.mechanism_accuracy_ci_low:.1f}% -- {report.mechanism_accuracy_ci_high:.1f}%  ",
         f"Hallucination rate: {report.hallucination_rate_pct:.1f}%  ",
-        f"Mean evidence grounding: {report.mean_evidence_grounding:.2f}",
+        f"Mean evidence grounding: {report.mean_evidence_grounding:.2f}  ",
+        f"Rate-limited scenarios: {report.rate_limited_scenarios}/{report.total}  ",
+        f"Retries: {report.total_retries}",
         "",
-        "| ID | Title | Cause Summary | Components | Mechanisms | Halluc. | Ground | Judge | Result |",
-        "|:--|:--|:--|:--|:--|:--|:--|:--|:--|",
+        "| ID | Title | Cause Summary | Components | Mechanisms | Halluc. | Ground | Judge | Retries | Result |",
+        "|:--|:--|:--|:--|:--|:--|:--|:--|:--|:--|",
     ]
     for s in report.scores:
         result_str = "PASS" if s.mechanism_match else ("ERROR" if s.error else "FAIL")
@@ -701,7 +825,8 @@ def _write_markdown_report(report: "BenchmarkReport", path: str) -> None:
             f"| {s.scenario_id} | {s.title[:38]}... | {summary_trunc} | "
             f"{', '.join(s.components_matched) or 'NONE'} | "
             f"{', '.join(s.mechanisms_matched) or 'NONE'} | "
-            f"{halluc} | {s.evidence_grounding_score:.2f} | {judge_str} | {result_str} |"
+            f"{halluc} | {s.evidence_grounding_score:.2f} | {judge_str} | "
+            f"{s.retry_count}{' (RL)' if s.rate_limited else ''} | {result_str} |"
         )
 
     lines += [
@@ -773,6 +898,11 @@ async def run_benchmark(
     model: Optional[str],
     artifacts_dir: str,
     llm_judge: bool = False,
+    scenario_ids: Optional[List[int]] = None,
+    concurrency: int = 1,
+    min_interval_s: float = 2.0,
+    max_retries: int = 4,
+    base_backoff_s: float = 2.0,
 ) -> bool:
     """Run the Live RCA Benchmark Pilot (n=10).
 
@@ -832,13 +962,36 @@ async def run_benchmark(
     if not provider or not model:
         raise RuntimeError("--live requires --provider <provider> and --model <model>.")
 
+    selected_scenarios = GOLDEN_SCENARIOS[:BENCHMARK_N]
+    if scenario_ids is not None:
+        wanted = set(scenario_ids)
+        selected_scenarios = [s for s in selected_scenarios if s["id"] in wanted]
+        if not selected_scenarios:
+            raise RuntimeError(f"No golden scenarios match ids: {sorted(wanted)}")
+
     gateway = _build_live_gateway(provider, model)
+    paced: Optional[_PacedGateway] = None
+    if (
+        hasattr(gateway, "call_structured")
+        and (min_interval_s > 0 or max_retries > 0)
+    ):
+        paced = _PacedGateway(
+            gateway,
+            min_interval_s=min_interval_s,
+            max_retries=max_retries,
+            base_backoff_s=base_backoff_s,
+        )
+        gateway = paced
     usage_events: List[Dict[str, Any]] = getattr(gateway, "usage_events", [])
+
+    label = BENCHMARK_LABEL
+    if scenario_ids is not None:
+        label += " -- SUBSET RERUN (not a full benchmark)"
 
     report = BenchmarkReport(
         run_id=run_id,
-        label=BENCHMARK_LABEL,
-        pilot_n=BENCHMARK_N,
+        label=label,
+        pilot_n=len(selected_scenarios),
         release_gate_n=RELEASE_GATE_N,
         live=True,
         provider=provider,
@@ -850,135 +1003,170 @@ async def run_benchmark(
         llm_judge_enabled=llm_judge,
     )
 
-    for scenario in GOLDEN_SCENARIOS[:BENCHMARK_N]:
-        print(f"\n  [{scenario['id']:02d}/{BENCHMARK_N}] {scenario['title']}")
-        t0 = time.monotonic()
-        usage_start = len(usage_events)
+    sem = asyncio.Semaphore(max(1, concurrency))
 
-        try:
-            state = await _run_agents_on_scenario(scenario, gateway)
-            latency_ms = int((time.monotonic() - t0) * 1000)
-
-            rca = state.get("root_cause", {})
-            cause_summary: str = rca.get("cause_summary", "")
-            confidence: float = float(rca.get("confidence", 0.0))
-            confidence_rationale: str = rca.get("confidence_rationale", "")
-
-            ground_truth: str = scenario["answer_key"]["ground_truth_root_cause"]
-            rubric = scenario["mechanism_rubric"]
-
-            (
-                mechanism_match,
-                components_matched,
-                mechanisms_matched,
-                trigger_matched,
-                hallucination_detected,
-                hallucination_detail,
-            ) = _score_mechanism(cause_summary, confidence_rationale, rubric)
-
-            grounding_score, grounding_detail = _score_grounding(
-                rca.get("evidence", []) or [], scenario["raw_evidence"]
+    async def _run_one(scenario: Dict[str, Any]) -> Tuple[RubricScore, List[str]]:
+        async with sem:
+            token = _current_scenario.set(scenario["id"])
+            lines: List[str] = [f"\n  [{scenario['id']:02d}/{BENCHMARK_N}] {scenario['title']}"]
+            t0 = time.monotonic()
+            usage_start = len(usage_events)
+            retry_stats = (
+                paced.retries_by_scenario.get(scenario["id"], {}) if paced else {}
             )
+            retry_count = int(retry_stats.get("count", 0))
+            saw_rate_limit = bool(retry_stats.get("rate_limited", False))
+            try:
+                state = await _run_agents_on_scenario(scenario, gateway)
+                latency_ms = int((time.monotonic() - t0) * 1000)
 
-            # Attribute the LLM calls made during this scenario.
-            scenario_usage = usage_events[usage_start:]
-            in_tok = sum(u["input_tokens"] for u in scenario_usage)
-            out_tok = sum(u["output_tokens"] for u in scenario_usage)
-            cost = sum(u["cost_usd"] for u in scenario_usage)
-            prompt_hashes = [u["prompt_hash"] for u in scenario_usage]
+                rca = state.get("root_cause", {})
+                cause_summary: str = rca.get("cause_summary", "")
+                confidence: float = float(rca.get("confidence", 0.0))
+                confidence_rationale: str = rca.get("confidence_rationale", "")
 
-            # Secondary LLM judge (advisory / non-gating).
-            judge_verdict: Optional[str] = None
-            judge_conf: Optional[float] = None
-            judge_citations: List[str] = []
-            judge_grounded: Optional[bool] = None
-            if llm_judge:
-                verdict = await _run_llm_judge(gateway, scenario, cause_summary)
-                if verdict is not None:
-                    judge_verdict = verdict.verdict
-                    judge_conf = verdict.confidence
-                    judge_citations = list(verdict.citations)
-                    corpus = _flatten_raw_evidence(scenario["raw_evidence"])
-                    judge_grounded = all(
-                        c and c.lower() in corpus for c in judge_citations
-                    ) if judge_citations else False
+                ground_truth: str = scenario["answer_key"]["ground_truth_root_cause"]
+                rubric = scenario["mechanism_rubric"]
 
-            score = RubricScore(
-                scenario_id=scenario["id"],
-                title=scenario["title"],
-                cause_summary=cause_summary,
-                ground_truth=ground_truth,
-                components_matched=components_matched,
-                mechanisms_matched=mechanisms_matched,
-                trigger_matched=trigger_matched,
-                hallucination_detected=hallucination_detected,
-                hallucination_detail=hallucination_detail,
-                mechanism_match=mechanism_match,
-                confidence_reported=confidence,
-                latency_ms=latency_ms,
-                evidence_grounding_score=grounding_score,
-                grounding_detail=grounding_detail,
-                input_tokens=in_tok,
-                output_tokens=out_tok,
-                cost_usd=cost,
-                llm_calls=len(scenario_usage),
-                prompt_hashes=prompt_hashes,
-                llm_judge_verdict=judge_verdict,
-                llm_judge_confidence=judge_conf,
-                llm_judge_citations=judge_citations,
-                llm_judge_citations_grounded=judge_grounded,
-            )
-            report.scores.append(score)
+                (
+                    mechanism_match,
+                    components_matched,
+                    mechanisms_matched,
+                    trigger_matched,
+                    hallucination_detected,
+                    hallucination_detail,
+                ) = _score_mechanism(cause_summary, confidence_rationale, rubric)
 
-            result_str = "PASS" if mechanism_match else "FAIL"
-            print(f"       Cause summary : {cause_summary[:80]}...")
-            print(f"       Ground truth  : {ground_truth}")
-            print(f"       Components hit: {components_matched}")
-            print(f"       Mechanisms hit: {mechanisms_matched}")
-            if hallucination_detected:
-                print(f"       Hallucination : {hallucination_detail}")
-            print(f"       Grounding     : {grounding_score:.2f}  ({grounding_detail})")
-            print(f"       Confidence    : {confidence:.2f}  |  Latency: {latency_ms}ms")
-            if in_tok or out_tok:
-                print(f"       Tokens        : in={in_tok} out={out_tok}  |  Cost: ${cost:.6f}")
-            if llm_judge and judge_verdict is not None:
-                print(f"       LLM judge     : {judge_verdict} (conf {judge_conf}, grounded={judge_grounded})")
-            print(f"       Result        : {result_str}")
+                grounding_score, grounding_detail = _score_grounding(
+                    rca.get("evidence", []) or [], scenario["raw_evidence"]
+                )
 
-        except Exception as exc:
-            latency_ms = int((time.monotonic() - t0) * 1000)
-            scenario_usage = usage_events[usage_start:]
-            score = RubricScore(
-                scenario_id=scenario["id"],
-                title=scenario["title"],
-                cause_summary="",
-                ground_truth=scenario["answer_key"]["ground_truth_root_cause"],
-                components_matched=[],
-                mechanisms_matched=[],
-                trigger_matched=False,
-                hallucination_detected=False,
-                hallucination_detail="",
-                mechanism_match=False,
-                confidence_reported=0.0,
-                latency_ms=latency_ms,
-                evidence_grounding_score=0.0,
-                grounding_detail="errored — no diagnosis produced",
-                input_tokens=sum(u["input_tokens"] for u in scenario_usage),
-                output_tokens=sum(u["output_tokens"] for u in scenario_usage),
-                cost_usd=sum(u["cost_usd"] for u in scenario_usage),
-                llm_calls=len(scenario_usage),
-                prompt_hashes=[u["prompt_hash"] for u in scenario_usage],
-                error=str(exc),
-            )
-            report.scores.append(score)
-            print(f"       ERROR: {exc}")
-            logger.exception("RCA benchmark error on scenario %d", scenario["id"])
+                tail = usage_events[usage_start:]
+                scenario_usage = [
+                    u for u in tail if u.get("scenario_id") == scenario["id"]
+                ] or tail
+                in_tok = sum(u["input_tokens"] for u in scenario_usage)
+                out_tok = sum(u["output_tokens"] for u in scenario_usage)
+                cost = sum(u["cost_usd"] for u in scenario_usage)
+                prompt_hashes = [u["prompt_hash"] for u in scenario_usage]
+
+                judge_verdict: Optional[str] = None
+                judge_conf: Optional[float] = None
+                judge_citations: List[str] = []
+                judge_grounded: Optional[bool] = None
+                if llm_judge:
+                    verdict = await _run_llm_judge(gateway, scenario, cause_summary)
+                    if verdict is not None:
+                        judge_verdict = verdict.verdict
+                        judge_conf = verdict.confidence
+                        judge_citations = list(verdict.citations)
+                        corpus = _flatten_raw_evidence(scenario["raw_evidence"])
+                        judge_grounded = all(
+                            c and c.lower() in corpus for c in judge_citations
+                        ) if judge_citations else False
+
+                score = RubricScore(
+                    scenario_id=scenario["id"],
+                    title=scenario["title"],
+                    cause_summary=cause_summary,
+                    ground_truth=ground_truth,
+                    components_matched=components_matched,
+                    mechanisms_matched=mechanisms_matched,
+                    trigger_matched=trigger_matched,
+                    hallucination_detected=hallucination_detected,
+                    hallucination_detail=hallucination_detail,
+                    mechanism_match=mechanism_match,
+                    confidence_reported=confidence,
+                    latency_ms=latency_ms,
+                    evidence_grounding_score=grounding_score,
+                    grounding_detail=grounding_detail,
+                    input_tokens=in_tok,
+                    output_tokens=out_tok,
+                    cost_usd=cost,
+                    llm_calls=len(scenario_usage),
+                    prompt_hashes=prompt_hashes,
+                    llm_judge_verdict=judge_verdict,
+                    llm_judge_confidence=judge_conf,
+                    llm_judge_citations=judge_citations,
+                    llm_judge_citations_grounded=judge_grounded,
+                    retry_count=retry_count,
+                    rate_limited=saw_rate_limit,
+                )
+                result_str = "PASS" if mechanism_match else "FAIL"
+                lines.append(f"       Cause summary : {cause_summary[:80]}...")
+                lines.append(f"       Ground truth  : {ground_truth}")
+                lines.append(f"       Components hit: {components_matched}")
+                lines.append(f"       Mechanisms hit: {mechanisms_matched}")
+                if hallucination_detected:
+                    lines.append(f"       Hallucination : {hallucination_detail}")
+                lines.append(f"       Grounding     : {grounding_score:.2f}  ({grounding_detail})")
+                lines.append(f"       Confidence    : {confidence:.2f}  |  Latency: {latency_ms}ms")
+                if in_tok or out_tok:
+                    lines.append(f"       Tokens        : in={in_tok} out={out_tok}  |  Cost: ${cost:.6f}")
+                if retry_count:
+                    lines.append(f"       Retries       : {retry_count} (rate_limited={saw_rate_limit})")
+                if llm_judge and judge_verdict is not None:
+                    lines.append(f"       LLM judge     : {judge_verdict} (conf {judge_conf}, grounded={judge_grounded})")
+                lines.append(f"       Result        : {result_str}")
+                return score, lines
+            except Exception as exc:  # noqa: BLE001 — report failed scenario, keep going
+                _, is_rate = _classify_llm_error(exc)
+                is_rate = is_rate or saw_rate_limit
+                latency_ms = int((time.monotonic() - t0) * 1000)
+                tail = usage_events[usage_start:]
+                scenario_usage = [
+                    u for u in tail if u.get("scenario_id") == scenario["id"]
+                ] or tail
+                err_msg = f"[RATE LIMITED] {exc}" if is_rate else str(exc)
+                score = RubricScore(
+                    scenario_id=scenario["id"],
+                    title=scenario["title"],
+                    cause_summary="",
+                    ground_truth=scenario["answer_key"]["ground_truth_root_cause"],
+                    components_matched=[],
+                    mechanisms_matched=[],
+                    trigger_matched=False,
+                    hallucination_detected=False,
+                    hallucination_detail="",
+                    mechanism_match=False,
+                    confidence_reported=0.0,
+                    latency_ms=latency_ms,
+                    evidence_grounding_score=0.0,
+                    grounding_detail="errored — no diagnosis produced",
+                    input_tokens=sum(u["input_tokens"] for u in scenario_usage),
+                    output_tokens=sum(u["output_tokens"] for u in scenario_usage),
+                    cost_usd=sum(u["cost_usd"] for u in scenario_usage),
+                    llm_calls=len(scenario_usage),
+                    prompt_hashes=[u["prompt_hash"] for u in scenario_usage],
+                    retry_count=retry_count,
+                    rate_limited=is_rate,
+                    error=err_msg,
+                )
+                lines.append(
+                    f"       ERROR{' (RATE LIMITED)' if is_rate else ''}: {exc}"
+                )
+                if retry_count:
+                    lines.append(f"       Retries       : {retry_count}")
+                logger.exception("RCA benchmark error on scenario %d", scenario["id"])
+                return score, lines
+            finally:
+                _current_scenario.reset(token)
+
+    results = await asyncio.gather(
+        *(_run_one(scenario) for scenario in selected_scenarios)
+    )
+    for score, lines in results:
+        report.scores.append(score)
+        for line in lines:
+            print(line)
 
     # -- Tally ---------------------------------------------------------------
     report.total = len(report.scores)
     report.passed = sum(1 for s in report.scores if s.mechanism_match and not s.error)
     report.failed = sum(1 for s in report.scores if not s.mechanism_match and not s.error)
     report.errored = sum(1 for s in report.scores if s.error)
+    report.total_retries = sum(s.retry_count for s in report.scores)
+    report.rate_limited_scenarios = sum(1 for s in report.scores if s.rate_limited)
     report.mechanism_accuracy_pct = (
         (report.passed / report.total * 100) if report.total > 0 else 0.0
     )
@@ -1014,8 +1202,14 @@ async def run_benchmark(
         mechanism_accuracy_pct=report.mechanism_accuracy_pct,
         peer_reviewed=report.peer_reviewed_count,
     )
+    if scenario_ids is not None:
+        report.release_eligible = False
+        report.release_gate_reasons.append(
+            "subset rerun — not a full benchmark; full n>=50 required"
+        )
     report.summary = (
-        f"Live RCA benchmark (pilot, n={report.total}): "
+        f"Live RCA benchmark ({'subset rerun' if scenario_ids is not None else 'pilot'}, "
+        f"n={report.total}): "
         f"{report.mechanism_accuracy_pct:.1f}% "
         f"(95% CI {report.mechanism_accuracy_ci_low:.1f}-{report.mechanism_accuracy_ci_high:.1f}%) "
         f"-- {BENCHMARK_LABEL}, target n>={report.release_gate_n}"
@@ -1043,6 +1237,11 @@ async def run_benchmark(
         "passed": report.passed,
         "failed": report.failed,
         "errored": report.errored,
+        "total_retries": report.total_retries,
+        "rate_limited_scenarios": report.rate_limited_scenarios,
+        "concurrency": max(1, concurrency),
+        "min_interval_s": max(0.0, min_interval_s),
+        "max_retries": max(0, max_retries),
         "mechanism_accuracy_pct": round(report.mechanism_accuracy_pct, 2),
         "mechanism_accuracy_ci_low": round(report.mechanism_accuracy_ci_low, 2),
         "mechanism_accuracy_ci_high": round(report.mechanism_accuracy_ci_high, 2),
@@ -1065,6 +1264,8 @@ async def run_benchmark(
     print(f"  Passed  : {report.passed}/{report.total}")
     print(f"  Failed  : {report.failed}/{report.total}")
     print(f"  Errored : {report.errored}/{report.total}")
+    print(f"  Rate-limited scenarios : {report.rate_limited_scenarios}/{report.total}")
+    print(f"  Retries : {report.total_retries}")
     print(f"  Hallucination rate : {report.hallucination_rate_pct:.1f}%")
     print(f"  Mean grounding     : {report.mean_evidence_grounding:.2f}")
     print(f"  Tokens (in/out)    : {report.total_input_tokens}/{report.total_output_tokens}")
@@ -1129,7 +1330,32 @@ if __name__ == "__main__":
         action="store_true",
         help="Also run the secondary LLM judge (advisory, non-gating)",
     )
+    _p.add_argument(
+        "--scenario-ids",
+        default=None,
+        help="Comma-separated golden scenario IDs to run (subset rerun only)",
+    )
+    _p.add_argument(
+        "--rerun-errored-from",
+        default=None,
+        help="Path to a prior rca-benchmark-report.json; rerun only its ERROR scenarios",
+    )
+    _p.add_argument("--concurrency", type=int, default=1, help="Bounded scenario concurrency")
+    _p.add_argument("--min-interval", type=float, default=2.0, help="Min seconds between LLM calls")
+    _p.add_argument("--max-retries", type=int, default=4, help="Retries on transient/rate-limit errors")
+    _p.add_argument("--base-backoff", type=float, default=2.0, help="Exponential backoff base seconds")
     _args = _p.parse_args()
+
+    _scenario_ids = (
+        [int(x.strip()) for x in _args.scenario_ids.split(",") if x.strip()]
+        if _args.scenario_ids
+        else None
+    )
+    if _args.rerun_errored_from:
+        with open(_args.rerun_errored_from, "r", encoding="utf-8") as _fh:
+            _prior = json.load(_fh)
+        _errored = [int(s["scenario_id"]) for s in _prior.get("scores", []) if s.get("error")]
+        _scenario_ids = sorted(set(_scenario_ids or []) | set(_errored))
 
     _run_id = str(uuid.uuid4())[:8]
     _artifacts_dir = os.path.join("eval", "artifacts", _run_id)
@@ -1143,6 +1369,11 @@ if __name__ == "__main__":
             model=_args.model,
             artifacts_dir=_artifacts_dir,
             llm_judge=_args.llm_judge,
+            scenario_ids=_scenario_ids,
+            concurrency=_args.concurrency,
+            min_interval_s=_args.min_interval,
+            max_retries=_args.max_retries,
+            base_backoff_s=_args.base_backoff,
         )
     )
     sys.exit(0 if _ok else 1)

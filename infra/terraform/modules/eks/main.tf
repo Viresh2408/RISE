@@ -34,6 +34,16 @@ resource "aws_iam_role_policy_attachment" "cluster_AmazonEKSVPCResourceControlle
   role       = aws_iam_role.cluster.name
 }
 
+resource "aws_kms_key" "eks_secrets" {
+  description             = "EKS secrets encryption key for ${var.environment}"
+  deletion_window_in_days = 30
+  enable_key_rotation     = true
+
+  tags = {
+    Environment = var.environment
+  }
+}
+
 # EKS Cluster Resource
 resource "aws_eks_cluster" "main" {
   name     = var.cluster_name
@@ -41,10 +51,18 @@ resource "aws_eks_cluster" "main" {
 
   enabled_cluster_log_types = ["api", "audit", "authenticator"]
 
+  encryption_config {
+    resources = ["secrets"]
+    provider {
+      key_arn = aws_kms_key.eks_secrets.arn
+    }
+  }
+
   vpc_config {
     subnet_ids              = var.private_subnet_ids
     endpoint_private_access = true
-    endpoint_public_access  = true
+    endpoint_public_access  = false
+    public_access_cidrs     = []
   }
 
   depends_on = [

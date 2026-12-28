@@ -53,6 +53,7 @@ def get_checkpointer() -> Any:
     if db_url.lower().startswith("postgres"):
         try:
             from langgraph.checkpoint.postgres import PostgresSaver
+
             global _PG_CHECKPOINTER_CM
             _PG_CHECKPOINTER_CM = PostgresSaver.from_conn_string(db_url)
             saver = _PG_CHECKPOINTER_CM.__enter__()
@@ -117,7 +118,9 @@ def is_duplicate(redis_client: Any, entry_id: str) -> bool:
         return False
 
 
-def mark_processed(redis_client: Any, entry_id: str, ttl_s: int = 7 * 24 * 3600) -> None:
+def mark_processed(
+    redis_client: Any, entry_id: str, ttl_s: int = 7 * 24 * 3600
+) -> None:
     try:
         # SETNX semantics: only first worker wins; redis-py set(nx=True) or mock.
         set_fn = getattr(redis_client, "set", None)
@@ -438,6 +441,7 @@ def process_entry(
     runner = run_graph
     if runner is None:
         from apps.agents.src.orchestrator.graph import run_incident as _run
+
         runner = _run
     cp = checkpointer if checkpointer is not None else get_checkpointer()
     run_kwargs: dict[str, Any] = {"checkpointer": cp}
@@ -472,8 +476,13 @@ def consume_once(
         redis_client, run_graph=run_graph, checkpointer=checkpointer, db=db
     )
     try:
-        resp = redis_client.xreadgroup(CONSUMER_GROUP, CONSUMER_NAME,
-                                       {EVENTS_STREAM: ">"}, count=count, block=block_ms)
+        resp = redis_client.xreadgroup(
+            CONSUMER_GROUP,
+            CONSUMER_NAME,
+            {EVENTS_STREAM: ">"},
+            count=count,
+            block=block_ms,
+        )
     except Exception as exc:
         logger.warning("event_consumer: xreadgroup failed: %s", exc)
         return acked
@@ -483,8 +492,12 @@ def consume_once(
             fdict = _fields_to_str(fields)
             try:
                 process_entry(
-                    eid, fdict, redis_client=redis_client,
-                    run_graph=run_graph, checkpointer=checkpointer, db=db
+                    eid,
+                    fdict,
+                    redis_client=redis_client,
+                    run_graph=run_graph,
+                    checkpointer=checkpointer,
+                    db=db,
                 )
             except Exception:
                 # Transient failure: stays pending for reclaim until bounded.
@@ -494,7 +507,10 @@ def consume_once(
                         _dlq_after_max_deliveries(redis_client, eid, fdict, attempts)
                     except Exception as exc:
                         logger.warning(
-                            "event_consumer: strict DLQ write failed for %s: %s", eid, exc)
+                            "event_consumer: strict DLQ write failed for %s: %s",
+                            eid,
+                            exc,
+                        )
                         continue  # never ack-on-DLQ-failure; retry stays bounded by counter
                     mark_processed(redis_client, fdict.get("event_id", eid))
                     _clear_delivery_counter(redis_client, eid)
@@ -502,7 +518,9 @@ def consume_once(
                         redis_client.xack(EVENTS_STREAM, CONSUMER_GROUP, eid)
                         acked += 1
                     except Exception as exc:
-                        logger.warning("event_consumer: xack failed for %s: %s", eid, exc)
+                        logger.warning(
+                            "event_consumer: xack failed for %s: %s", eid, exc
+                        )
                 continue  # never ack-on-failure
             _clear_delivery_counter(redis_client, eid)
             try:
@@ -523,18 +541,60 @@ def _reclaim_pending(
 ) -> int:
     """Reclaim entries pending beyond ``min_idle_ms`` and process them."""
     acked = 0
+    if hasattr(redis_client, "xpending_range"):
+        try:
+            pending = redis_client.xpending_range(
+                EVENTS_STREAM, CONSUMER_GROUP, "-", "+", 20
+            )
+            for info in pending or []:
+                eid = info["message_id"]
+                eid = eid.decode() if isinstance(eid, bytes) else str(eid)
+                attempts = int(info.get("times_delivered") or 0)
+                if attempts < MAX_DELIVERIES:
+                    continue
+                try:
+                    claimed = redis_client.xrange(EVENTS_STREAM, eid, eid)
+                    fdict = _fields_to_str(claimed[0][1]) if claimed else {}
+                except Exception:
+                    continue
+                if not fdict:
+                    continue
+                try:
+                    _dlq_after_max_deliveries(redis_client, eid, fdict, attempts)
+                except Exception as exc:
+                    logger.warning(
+                        "event_consumer: strict DLQ write failed for %s: %s", eid, exc
+                    )
+                    continue
+                mark_processed(redis_client, fdict.get("event_id", eid))
+                _clear_delivery_counter(redis_client, eid)
+                try:
+                    redis_client.xack(EVENTS_STREAM, CONSUMER_GROUP, eid)
+                    acked += 1
+                except Exception:
+                    pass
+        except Exception as exc:
+            logger.debug("event_consumer: poison pending probe failed: %s", exc)
     try:
         if hasattr(redis_client, "xautoclaim"):
             _next, entries = redis_client.xautoclaim(
-                EVENTS_STREAM, CONSUMER_GROUP, CONSUMER_NAME, min_idle_ms, "0-0", count=20)
+                EVENTS_STREAM,
+                CONSUMER_GROUP,
+                CONSUMER_NAME,
+                min_idle_ms,
+                "0-0",
+                count=20,
+            )
         elif hasattr(redis_client, "xpending_range"):
-            entries = redis_client.xpending_range(EVENTS_STREAM, CONSUMER_GROUP, "-", "+", 20)
+            entries = redis_client.xpending_range(
+                EVENTS_STREAM, CONSUMER_GROUP, "-", "+", 20
+            )
             entries = [(e["message_id"], {}) for e in entries] if entries else []
         else:
             return 0
     except Exception as exc:
         logger.debug("event_consumer: reclaim probe failed: %s", exc)
-        return 0
+        return acked
     for entry_id, fields in entries or []:
         eid = entry_id.decode() if isinstance(entry_id, bytes) else str(entry_id)
         fdict = _fields_to_str(fields)
@@ -549,8 +609,14 @@ def _reclaim_pending(
         if not fdict:
             continue
         try:
-            process_entry(eid, fdict, redis_client=redis_client,
-                          run_graph=run_graph, checkpointer=checkpointer, db=db)
+            process_entry(
+                eid,
+                fdict,
+                redis_client=redis_client,
+                run_graph=run_graph,
+                checkpointer=checkpointer,
+                db=db,
+            )
         except Exception:
             attempts = _note_transient_failure(redis_client, eid)
             if attempts >= MAX_DELIVERIES:
@@ -558,7 +624,8 @@ def _reclaim_pending(
                     _dlq_after_max_deliveries(redis_client, eid, fdict, attempts)
                 except Exception as exc:
                     logger.warning(
-                        "event_consumer: strict DLQ write failed for %s: %s", eid, exc)
+                        "event_consumer: strict DLQ write failed for %s: %s", eid, exc
+                    )
                     continue
                 mark_processed(redis_client, fdict.get("event_id", eid))
                 _clear_delivery_counter(redis_client, eid)
@@ -577,9 +644,13 @@ def _reclaim_pending(
     return acked
 
 
-def run_forever(redis_client: Any, *, poll_interval_s: float = 1.0,
-                run_graph: Optional[Callable[..., Any]] = None,
-                db: Any = None) -> None:
+def run_forever(
+    redis_client: Any,
+    *,
+    poll_interval_s: float = 1.0,
+    run_graph: Optional[Callable[..., Any]] = None,
+    db: Any = None,
+) -> None:
     """Long-running worker loop (started from API lifespan via the integrator)."""
     cp = get_checkpointer()
     while True:

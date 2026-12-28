@@ -24,6 +24,15 @@ COPY apps/dashboard ./apps/dashboard
 # next.config.js needs __dirname resolved at the workspace root level
 COPY . .
 
+# Build-time public configuration (required for non-localhost deployments;
+# next.config.js rewrites /api/v1/* using NEXT_PUBLIC_API_URL at build time).
+ARG NEXT_PUBLIC_API_URL=http://localhost:8000
+ARG NEXT_PUBLIC_SUPABASE_URL=
+ARG NEXT_PUBLIC_SUPABASE_ANON_KEY=
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL
+ENV NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY
+
 # Build — produces .next/standalone
 RUN pnpm --filter rise-dashboard build
 

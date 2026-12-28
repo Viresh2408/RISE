@@ -21,7 +21,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from db.base import Base
-from db.models import Deployment, Project, SecurityFinding, Service, Tenant, User
+from db.models import Deployment, Project, RepoFinding, Service, Tenant, User
 from apps.api.src.deps.db import get_db
 from apps.api.src.deps.redis import get_redis_client
 
@@ -83,8 +83,22 @@ def _seed():
                        name="api", environment="production"))
         db.add(Deployment(id=uuid.uuid4(), tenant_id=_TENANT_A, project_id=pa,
                           version="v12", status="success", changed_files=["a.py"]))
-        db.add(SecurityFinding(id=uuid.uuid4(), tenant_id=_TENANT_A, project_id=pa,
-                               severity="high", package="urllib3", cve="CVE-2024-1"))
+        # Real scan output lands in RepoFinding (repo_scan_runner._finish_scan);
+        # evidence carries the scanner's pkg/vuln_id, as osv/trivy adapters emit.
+        db.add(RepoFinding(id=uuid.uuid4(), tenant_id=_TENANT_A, project_id=pa,
+                           fingerprint="f" * 64, rule_id="osv:pypi/urllib3/CVE-2024-1",
+                           category="dependency_vulnerability", severity="SEV2",
+                           title="CVE-2024-1: urllib3 2.0.0",
+                           file_path="requirements.txt",
+                           evidence={"scanner": "osv-scanner", "pkg": "urllib3",
+                                     "vuln_id": "CVE-2024-1"},
+                           status="open"))
+        db.add(RepoFinding(id=uuid.uuid4(), tenant_id=_TENANT_A, project_id=pa,
+                           fingerprint="g" * 64, rule_id="osv:pypi/urllib3/CVE-2023-9",
+                           category="dependency_vulnerability", severity="SEV3",
+                           title="CVE-2023-9: urllib3 1.0.0 (fixed)",
+                           evidence={"pkg": "urllib3", "vuln_id": "CVE-2023-9"},
+                           status="resolved"))
         db.commit()
     return pa
 
@@ -113,6 +127,17 @@ def test_services_deployments_findings_scoped_and_honest():
     assert res == {"compute": [], "kubernetes": []}  # honest empty
     assert client.get(f"/api/v1/projects/{pa}/alerts",
                       headers=_headers(_TENANT_A)).json()["data"] == []
+    # Security findings come from real RepoFinding scan rows: the open CVE is
+    # mapped (package/cve from evidence), the resolved one is excluded, and
+    # runtime_impact stays honestly null (no runtime evidence recorded).
+    sec = client.get(f"/api/v1/projects/{pa}/security-findings",
+                     headers=_headers(_TENANT_A)).json()["data"]
+    assert len(sec) == 1
+    assert sec[0]["cve"] == "CVE-2024-1"
+    assert sec[0]["package"] == "urllib3"
+    assert sec[0]["title"] == "CVE-2024-1: urllib3 2.0.0"
+    assert sec[0]["severity"] == "SEV2"
+    assert sec[0]["runtime_impact"] is None
     # Cross-tenant -> 404 (project invisible), never foreign rows.
     r = client.get(f"/api/v1/projects/{pa}/services", headers=_headers(_TENANT_B))
     assert r.status_code == 404

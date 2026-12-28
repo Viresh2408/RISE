@@ -215,8 +215,15 @@ async def execute_scan(
                         "RATE_LIMITED",
                         "GitHub rate limit reached; retry later.",
                     )
-            raw_findings = _scanner.scan_local_files(files)
-            external_findings, scanner_status = _collect_external(files)
+            # Both passes are blocking work (CPU regex scan; external scanner
+            # subprocesses with per-scanner timeouts up to RISE_SEC_SCAN_TIMEOUT_S,
+            # default 300s). Running them inline would freeze the API event
+            # loop for the duration — offload to threads so connect/poll/webhook
+            # requests stay responsive while a scan runs.
+            raw_findings = await asyncio.to_thread(_scanner.scan_local_files, files)
+            external_findings, scanner_status = await asyncio.to_thread(
+                _collect_external, files
+            )
             raw_findings = list(raw_findings) + list(external_findings)
             return _finish_scan(
                 db,
@@ -412,6 +419,16 @@ def _finish_scan(
                 scan.status = "incomplete"
         except Exception as exc:
             logger.warning("repo_scan_runner: incompleteness check failed: %s", exc)
+    # Honest incompleteness on the fetch side too: a truncated tree, scan caps
+    # hit, or blob HTTP failures mean some files were never scanned — a clean
+    # "completed" would overstate coverage.
+    _fetch_stats = stats or {}
+    if (
+        _fetch_stats.get("tree_truncated")
+        or _fetch_stats.get("truncated_by_limit")
+        or (_fetch_stats.get("blob_fetch_failures") or 0) > 0
+    ):
+        scan.status = "incomplete"
     scan.stats = {**(stats or {}), "pending_verification": pending_count}
     scan.finished_at = now
     project.last_scan_status = scan.status

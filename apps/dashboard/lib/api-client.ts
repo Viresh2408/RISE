@@ -599,7 +599,12 @@ export const apiClient = {
       `/projects/${projectId}/health-history`, { method: 'GET', token }),
 
   listSecurityFindings: (token: string, projectId: string) =>
-    request<{ id: string; severity: string; package: string | null; cve: string | null; runtime_impact: string | null }[]>(
+    request<{
+      id: string; severity: string; package: string | null; cve: string | null;
+      runtime_impact: string | null; title: string | null; description?: string | null;
+      category: string | null; rule_id?: string; file_path: string | null;
+      line_start: number | null; status: string | null; incident_id?: string | null;
+    }[]>(
       `/projects/${projectId}/security-findings`, { method: 'GET', token }),
 
   listNotificationRules: (token: string, projectId: string) =>

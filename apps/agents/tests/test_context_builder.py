@@ -292,6 +292,34 @@ def test_github_fetcher_uses_read_scoped_token(monkeypatch) -> None:
         assert "a1b2c3d" in res_text
 
 
+def test_github_fetcher_prefers_explicit_project_repo(monkeypatch) -> None:
+    """Explicit repo arg (project's connected repo) must override GITHUB_REPO."""
+    monkeypatch.setenv("GITHUB_REPO", "other/fallback")
+    requested_urls = []
+
+    def mock_get(self, url, headers=None, params=None):
+        requested_urls.append(url)
+        mock_resp = MagicMock()
+        mock_resp.raise_for_status.return_value = None
+        mock_resp.json.return_value = [
+            {
+                "sha": "1234567abcdef",
+                "commit": {
+                    "message": "fix",
+                    "author": {"name": "Alice"},
+                    "committer": {"date": "2026-08-04T10:00:00Z"},
+                },
+            }
+        ]
+        return mock_resp
+
+    with patch("httpx.Client.get", mock_get):
+        res_text, is_missing = fetch_github_deploys("svc", repo="acme/shop")
+        assert is_missing is False
+        assert "acme/shop" in res_text
+        assert requested_urls == ["https://api.github.com/repos/acme/shop/commits"]
+
+
 # ---------------------------------------------------------------------------
 # 6. AST Import Scan Test (Zero Write-Capable Imports)
 # ---------------------------------------------------------------------------

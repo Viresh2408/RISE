@@ -61,7 +61,7 @@ class ResourceLockManager:
                 acquired = redis_client.set(lock_key, lease, nx=True, ex=ttl_seconds)
                 if not acquired:
                     raise ResourceLockedException(resource_id)
-                logger.info("Acquired Redis lock for resource '%s' (token: %s)", resource_id, lock_token)
+                logger.info("Acquired Redis lock for resource '%s'", resource_id)
                 return lock_token
             except ResourceLockedException:
                 raise
@@ -81,7 +81,7 @@ class ResourceLockManager:
                 "owner": owner,
                 "expires_at": now + ttl_seconds,
             }
-        logger.info("Acquired in-memory lock for resource '%s' (token: %s)", resource_id, lock_token)
+        logger.info("Acquired in-memory lock for resource '%s'", resource_id)
         return lock_token
 
     @staticmethod

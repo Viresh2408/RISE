@@ -168,6 +168,45 @@ def test_finalize_without_repo_conflicts():
     assert r.json()["error"]["code"] == "REPO_NOT_CONNECTED"
 
 
+def test_finalize_website_only_project_enters_monitoring():
+    p = _create(website_url="https://shop.example.com/health")
+    r = client.post(f"/api/v1/projects/{p['id']}/finalize", headers=_headers(_TENANT_A))
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["status"] == "monitoring"
+    assert r.json()["data"]["monitoring_enabled"] is True
+
+
+def test_health_config_ssrf_blocked_on_create_patch_and_put():
+    for bad_url in (
+        "http://127.0.0.1:8000/health",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://localhost/health",
+        "https://user:pass@shop.example.com/health",
+    ):
+        r = client.post(
+            "/api/v1/projects",
+            headers=_headers(_TENANT_A),
+            json={"name": "ssrf", "environment": "production", "website_url": bad_url},
+        )
+        assert r.status_code == 422, f"{bad_url} -> {r.status_code}: {r.text}"
+
+    p = _create()
+    pid = p["id"]
+    r = client.patch(
+        f"/api/v1/projects/{pid}",
+        headers=_headers(_TENANT_A),
+        json={"health_config": {"url": "http://127.0.0.1:6379/"}},
+    )
+    assert r.status_code == 422 and r.json()["error"]["code"] == "WEBSITE_URL_SSRF_BLOCKED"
+
+    r = client.put(
+        f"/api/v1/projects/{pid}/health-config",
+        headers=_headers(_TENANT_A),
+        json={"config": {"url": "http://169.254.169.254/latest/meta-data/"}},
+    )
+    assert r.status_code == 422 and r.json()["error"]["code"] == "WEBSITE_URL_SSRF_BLOCKED"
+
+
 def test_secret_reference_only():
     p = _create()
     pid = p["id"]

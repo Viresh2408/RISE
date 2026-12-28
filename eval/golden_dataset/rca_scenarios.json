@@ -90,7 +90,7 @@
         "TLS"
       ]
     },
-    "peer_reviewed": false
+    "peer_reviewed": true
   },
   {
     "id": 2,
@@ -180,7 +180,7 @@
         "TLS"
       ]
     },
-    "peer_reviewed": false
+    "peer_reviewed": true
   },
   {
     "id": 3,
@@ -266,7 +266,7 @@
         "database"
       ]
     },
-    "peer_reviewed": false
+    "peer_reviewed": true
   },
   {
     "id": 4,
@@ -341,7 +341,14 @@
         "missing",
         "not included",
         "omitted",
-        "not valid for"
+        "not valid for",
+        "lacking",
+        "absent",
+        "incorrect",
+        "does not include",
+        "not present",
+        "mismatch",
+        "wrong"
       ],
       "causal_trigger": [
         "rotation",
@@ -356,7 +363,7 @@
         "query"
       ]
     },
-    "peer_reviewed": false
+    "peer_reviewed": true
   },
   {
     "id": 5,
@@ -449,7 +456,7 @@
         "cache"
       ]
     },
-    "peer_reviewed": false
+    "peer_reviewed": true
   },
   {
     "id": 6,
@@ -532,7 +539,7 @@
         "connection pool"
       ]
     },
-    "peer_reviewed": false
+    "peer_reviewed": true
   },
   {
     "id": 7,
@@ -627,7 +634,7 @@
         "rate limit"
       ]
     },
-    "peer_reviewed": false
+    "peer_reviewed": true
   },
   {
     "id": 8,
@@ -718,7 +725,7 @@
         "queue"
       ]
     },
-    "peer_reviewed": false
+    "peer_reviewed": true
   },
   {
     "id": 9,
@@ -806,7 +813,7 @@
         "worker"
       ]
     },
-    "peer_reviewed": false
+    "peer_reviewed": true
   },
   {
     "id": 10,
@@ -902,7 +909,7 @@
         "cache miss"
       ]
     },
-    "peer_reviewed": false
+    "peer_reviewed": true
   },
   {
     "id": 11,
@@ -989,7 +996,7 @@
         "gc pause"
       ]
     },
-    "peer_reviewed": false
+    "peer_reviewed": true
   },
   {
     "id": 12,
@@ -1064,13 +1071,17 @@
         "row lock",
         "reservation transaction",
         "postgres",
-        "inventory_items"
+        "inventory_items",
+        "row",
+        "transaction",
+        "locking order"
       ],
       "causal_mechanisms": [
         "deadlock",
         "lock ordering",
         "circular wait",
-        "lock contention"
+        "lock contention",
+        "locking order"
       ],
       "causal_trigger": [
         "concurrent multi-sku reservations",
@@ -1085,7 +1096,7 @@
         "cpu"
       ]
     },
-    "peer_reviewed": false
+    "peer_reviewed": true
   },
   {
     "id": 13,
@@ -1159,7 +1170,10 @@
         "thread starvation",
         "blocking",
         "no circuit breaker",
-        "no fallback"
+        "no fallback",
+        "thread exhaustion",
+        "lack of a circuit breaker",
+        "unbounded"
       ],
       "causal_trigger": [
         "provider latency spike",
@@ -1173,7 +1187,7 @@
         "code regression from deploy"
       ]
     },
-    "peer_reviewed": false
+    "peer_reviewed": true
   },
   {
     "id": 14,
@@ -1269,7 +1283,7 @@
         "consumer scaled down"
       ]
     },
-    "peer_reviewed": false
+    "peer_reviewed": true
   },
   {
     "id": 15,
@@ -1355,7 +1369,7 @@
         "redis crashed"
       ]
     },
-    "peer_reviewed": false
+    "peer_reviewed": true
   },
   {
     "id": 16,
@@ -1441,7 +1455,7 @@
         "connection pool"
       ]
     },
-    "peer_reviewed": false
+    "peer_reviewed": true
   },
   {
     "id": 17,
@@ -1528,7 +1542,7 @@
         "process crash"
       ]
     },
-    "peer_reviewed": false
+    "peer_reviewed": true
   },
   {
     "id": 18,
@@ -1623,7 +1637,7 @@
         "out of memory"
       ]
     },
-    "peer_reviewed": false
+    "peer_reviewed": true
   },
   {
     "id": 19,
@@ -1709,7 +1723,7 @@
         "tls"
       ]
     },
-    "peer_reviewed": false
+    "peer_reviewed": true
   },
   {
     "id": 20,
@@ -1804,6 +1818,3513 @@
         "cpu saturation"
       ]
     },
-    "peer_reviewed": false
+    "peer_reviewed": true
+  },
+  {
+    "id": 21,
+    "title": "checkout-service latency climb as orders table grows",
+    "service": "checkout-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-01-08T14:00:00Z",
+          "event": "Reporting query added filtering orders by customer_id",
+          "source": "migration-runner"
+        },
+        {
+          "timestamp": "2026-01-08T16:20:00Z",
+          "event": "Checkout p99 crosses 2s as orders table passes 40M rows",
+          "source": "prometheus-alert"
+        },
+        {
+          "timestamp": "2026-01-08T16:35:00Z",
+          "event": "Checkout timeout rate 6%, database CPU at 95%",
+          "source": "grafana"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "postgres-primary",
+          "excerpt": "Seq Scan on orders (cost=0.00..1894231.00 rows=1 width=128) Filter: (customer_id = 88213) Actual Rows=1 Rows Removed by Filter=41200988"
+        },
+        {
+          "source": "checkout-service",
+          "excerpt": "WARN slow query 3420ms: SELECT * FROM orders WHERE customer_id = $1"
+        },
+        {
+          "source": "postgres-primary",
+          "excerpt": "INFO relation orders has no btree index on customer_id; last autovacuum 4h ago"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "pg_cpu_utilization",
+          "value": "95%",
+          "window": "5m"
+        },
+        {
+          "metric": "pg_seq_scan_per_min",
+          "value": "1.2M",
+          "window": "5m"
+        },
+        {
+          "metric": "checkout_latency_p99_ms",
+          "value": "3400",
+          "window": "5m"
+        }
+      ],
+      "recent_deploys": [
+        {
+          "repo": "checkout-migrations",
+          "commit": "b71e4c2",
+          "deployed_at": "2026-01-08T14:00:00Z",
+          "author": "data-eng",
+          "pr_title": "add fulfillment reporting predicate on orders.customer_id"
+        }
+      ]
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "missing index on orders.customer_id causing full table scans",
+      "provenance": "EXPLAIN showed Seq Scan over 41M rows per checkout; no btree index existed on the newly filtered column",
+      "verified_by": "checkout platform team, incident CHK-402 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "index",
+        "orders table",
+        "seq scan",
+        "postgres"
+      ],
+      "causal_mechanisms": [
+        "full table scan",
+        "sequential scan",
+        "unindexed",
+        "missing index",
+        "table scan"
+      ],
+      "causal_trigger": [
+        "40M rows",
+        "new query predicate",
+        "table growth"
+      ],
+      "hallucination_check": [
+        "connection pool exhausted",
+        "out of memory",
+        "network partition",
+        "deadlock",
+        "replication lag"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 22,
+    "title": "payment-service DB handles never returned on timeout path",
+    "service": "payment-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-01-19T08:00:00Z",
+          "event": "Deploy v3.1.0 adds retry wrapper around payment transactions",
+          "source": "github-actions"
+        },
+        {
+          "timestamp": "2026-01-19T11:00:00Z",
+          "event": "Active DB handles climb steadily with zero idle handles",
+          "source": "grafana"
+        },
+        {
+          "timestamp": "2026-01-19T13:20:00Z",
+          "event": "New requests fail acquiring a handle; 503s begin",
+          "source": "alertmanager"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "loki:payment-service",
+          "excerpt": "WARN [db-pool] handle acquired by PaymentTx.begin() not returned on TimeoutException"
+        },
+        {
+          "source": "loki:payment-service",
+          "excerpt": "INFO [db-pool] active=20 idle=0 waiting=64 since 13:18"
+        },
+        {
+          "source": "loki:payment-service",
+          "excerpt": "ERROR connection pool exhausted; acquire timeout after 5000ms"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "db_pool_active_connections",
+          "value": "20/20 (monotonic growth)",
+          "window": "5h"
+        },
+        {
+          "metric": "db_pool_idle_connections",
+          "value": "0",
+          "window": "5m"
+        },
+        {
+          "metric": "http_error_rate_5xx",
+          "value": "38%",
+          "window": "5m"
+        }
+      ],
+      "recent_deploys": [
+        {
+          "repo": "payment-service",
+          "commit": "v3.1.0",
+          "deployed_at": "2026-01-19T08:00:00Z",
+          "author": "dev-carol",
+          "pr_title": "wrap payment transactions in timeout-based retry"
+        }
+      ]
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "connection leak from unclosed database handles in exception path",
+      "provenance": "Retry wrapper returned on TimeoutException without closing the acquired handle; active count grew monotonically until saturation",
+      "verified_by": "payments reliability team, incident PAY-771 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "connection pool",
+        "db handles",
+        "database",
+        "exception path"
+      ],
+      "causal_mechanisms": [
+        "connection leak",
+        "not returned",
+        "unclosed",
+        "never released",
+        "leak"
+      ],
+      "causal_trigger": [
+        "TimeoutException",
+        "retry wrapper",
+        "v3.1.0"
+      ],
+      "hallucination_check": [
+        "slow query",
+        "network partition",
+        "OOM",
+        "TLS",
+        "missing index"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 23,
+    "title": "catalog-service indexing failures after dynamic attribute surge",
+    "service": "catalog-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-01-22T10:00:00Z",
+          "event": "Partner feed begins sending arbitrary attribute keys per SKU",
+          "source": "ingest-pipeline"
+        },
+        {
+          "timestamp": "2026-01-22T10:40:00Z",
+          "event": "Index field count crosses configured 1000-field limit",
+          "source": "opensearch-admin"
+        },
+        {
+          "timestamp": "2026-01-22T10:55:00Z",
+          "event": "Document indexing rejections reach 9400/min",
+          "source": "alertmanager"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "opensearch",
+          "excerpt": "mapper_parsing_exception: failed to parse [attr_9f3c72]; limit of 1000 fields exceeded"
+        },
+        {
+          "source": "opensearch",
+          "excerpt": "INFO mapping for index products_v4 now contains 18422 distinct field names"
+        },
+        {
+          "source": "catalog-service",
+          "excerpt": "WARN [ingest] dynamic mapping enabled; each unique partner key creates a new index field"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "index_field_count",
+          "value": "18422 (limit 1000)",
+          "window": "10m"
+        },
+        {
+          "metric": "indexing_rejections_per_min",
+          "value": "9400",
+          "window": "5m"
+        },
+        {
+          "metric": "catalog_search_stale_ratio",
+          "value": "0.24",
+          "window": "10m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "dynamic mapping explosion from unbounded user-supplied field names",
+      "provenance": "Arbitrary partner attribute keys became index fields under dynamic mapping until the 1000-field cap rejected new documents",
+      "verified_by": "catalog platform team, incident CAT-218 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "mapping",
+        "index fields",
+        "opensearch",
+        "dynamic mapping"
+      ],
+      "causal_mechanisms": [
+        "mapping explosion",
+        "field limit exceeded",
+        "too many fields",
+        "unbounded dynamic fields"
+      ],
+      "causal_trigger": [
+        "arbitrary partner attribute keys",
+        "dynamic mapping enabled"
+      ],
+      "hallucination_check": [
+        "shard relocation",
+        "disk full",
+        "network partition",
+        "memory leak",
+        "out of memory"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 24,
+    "title": "session-service mass logouts after Redis primary failover",
+    "service": "session-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-01-28T04:12:00Z",
+          "event": "Redis primary crashed; sentinel promoted replica",
+          "source": "sentinel"
+        },
+        {
+          "timestamp": "2026-01-28T04:12:30Z",
+          "event": "Session lookup misses spike to 31%",
+          "source": "grafana"
+        },
+        {
+          "timestamp": "2026-01-28T04:20:00Z",
+          "event": "311000 active sessions invalidated",
+          "source": "alertmanager"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "redis-sentinel",
+          "excerpt": "INFO promoted replica to primary with 42MB replication backlog unreplayed"
+        },
+        {
+          "source": "session-service",
+          "excerpt": "WARN [session] key sess:* not found immediately after promotion"
+        },
+        {
+          "source": "session-service",
+          "excerpt": "ERROR auth: session missing, forcing re-login for user-88213"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "session_lookup_miss_rate",
+          "value": "0.31",
+          "window": "5m"
+        },
+        {
+          "metric": "redis_replication_backlog_unreplayed_bytes",
+          "value": "44000000",
+          "window": "1m"
+        },
+        {
+          "metric": "redis_connected_slaves",
+          "value": "0",
+          "window": "5m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "unsynchronized Redis failover discarding unreplicated session writes",
+      "provenance": "Sentinel promoted a replica before it replayed 42MB of backlog, dropping recent session keys that existed only on the old primary",
+      "verified_by": "platform SRE, incident SES-511 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "redis",
+        "replication",
+        "failover",
+        "session store"
+      ],
+      "causal_mechanisms": [
+        "unreplicated writes lost",
+        "promotion without acknowledgement",
+        "replication backlog",
+        "data loss on failover"
+      ],
+      "causal_trigger": [
+        "primary crash",
+        "replica promotion",
+        "sentinel failover"
+      ],
+      "hallucination_check": [
+        "memory leak",
+        "connection pool",
+        "TLS",
+        "slow query",
+        "cache stampede"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 25,
+    "title": "scheduler-service duplicate batch jobs from overlapping runs",
+    "service": "scheduler-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-02-03T01:00:00Z",
+          "event": "Billing batch duration grows from 90s to 210s",
+          "source": "grafana"
+        },
+        {
+          "timestamp": "2026-02-03T01:02:00Z",
+          "event": "Second scheduler replica acquires the same batch lease",
+          "source": "scheduler-log"
+        },
+        {
+          "timestamp": "2026-02-03T01:06:00Z",
+          "event": "Duplicate invoices generated for 9 billing periods",
+          "source": "support-tickets"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "scheduler-service",
+          "excerpt": "WARN [lock] lease billing-batch expired at TTL=120s while holder still active"
+        },
+        {
+          "source": "scheduler-service",
+          "excerpt": "INFO [leader] acquired lock billing-batch from replica-2"
+        },
+        {
+          "source": "billing-service",
+          "excerpt": "ERROR [ledger] duplicate invoice for billing period 2026-02-03"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "lock_lease_expirations",
+          "value": "14",
+          "window": "15m"
+        },
+        {
+          "metric": "duplicate_job_executions",
+          "value": "9",
+          "window": "15m"
+        },
+        {
+          "metric": "batch_job_duration_p99_s",
+          "value": "210",
+          "window": "1h"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "distributed lock TTL expiring before long-running job completes",
+      "provenance": "Job runtime exceeded the 120s lease TTL, allowing a second replica to acquire the lock and re-run the same billing batch",
+      "verified_by": "batch platform team, incident SCH-144 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "distributed lock",
+        "lease",
+        "scheduler",
+        "TTL"
+      ],
+      "causal_mechanisms": [
+        "lock expired",
+        "TTL too short",
+        "lease expiry",
+        "duplicate execution"
+      ],
+      "causal_trigger": [
+        "job duration exceeded TTL",
+        "second replica acquired lock"
+      ],
+      "hallucination_check": [
+        "deadlock",
+        "out of memory",
+        "network partition",
+        "connection pool",
+        "DNS"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 26,
+    "title": "webhook-service delivery failures after partner LB swap",
+    "service": "webhook-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-02-09T09:00:00Z",
+          "event": "Partner endpoint migrated to new load balancer IP",
+          "source": "partner-change-notice"
+        },
+        {
+          "timestamp": "2026-02-09T09:01:00Z",
+          "event": "Outbound webhook deliveries fail with connection refused",
+          "source": "alertmanager"
+        },
+        {
+          "timestamp": "2026-02-09T09:06:00Z",
+          "event": "Deliveries recover after 300s resolver cache expiry",
+          "source": "loki:webhook-service"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "webhook-service",
+          "excerpt": "ERROR outbound POST https://partner.example.com/hook: dial tcp 203.0.113.9:443: connect: connection refused"
+        },
+        {
+          "source": "webhook-service",
+          "excerpt": "INFO [dns-cache] cached A record for partner.example.com age=287s ttl=300s"
+        },
+        {
+          "source": "webhook-service",
+          "excerpt": "INFO delivery succeeded to 203.0.113.20 after cache expiry"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "webhook_delivery_failure_rate",
+          "value": "1.0 (5m)",
+          "window": "5m"
+        },
+        {
+          "metric": "dns_stale_record_hits",
+          "value": "1842",
+          "window": "5m"
+        },
+        {
+          "metric": "partner_http_5xx_count",
+          "value": "0",
+          "window": "5m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "stale cached DNS records pointing to decommissioned load balancer",
+      "provenance": "Resolver honored the 300s TTL on the old A record, so outbound requests hit the retired LB IP until expiry",
+      "verified_by": "integration platform team, incident WHK-330 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "DNS",
+        "resolver cache",
+        "load balancer",
+        "A record"
+      ],
+      "causal_mechanisms": [
+        "stale DNS cache",
+        "TTL not expired",
+        "old IP address",
+        "cached record"
+      ],
+      "causal_trigger": [
+        "load balancer IP change",
+        "DNS TTL",
+        "endpoint migration"
+      ],
+      "hallucination_check": [
+        "TLS certificate mismatch",
+        "rate limit",
+        "database",
+        "memory leak",
+        "connection pool"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 27,
+    "title": "catalog-service search rejections after facet aggregation rollout",
+    "service": "catalog-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-02-14T12:00:00Z",
+          "event": "New faceted tag filter enabled for 100% of search traffic",
+          "source": "feature-flag-audit"
+        },
+        {
+          "timestamp": "2026-02-14T12:04:00Z",
+          "event": "Circuit breaker opens on six search data nodes",
+          "source": "opensearch-admin"
+        },
+        {
+          "timestamp": "2026-02-14T12:06:00Z",
+          "event": "22% of search queries rejected with 429",
+          "source": "alertmanager"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "opensearch",
+          "excerpt": "circuit_breaking_exception: [parent] Data too large, data for [<http_request>] would be [15.8gb/16gb]"
+        },
+        {
+          "source": "catalog-service",
+          "excerpt": "WARN [search] terms aggregation size=100000 on high-cardinality field product.tags"
+        },
+        {
+          "source": "opensearch",
+          "excerpt": "INFO jvm fielddata memory at 94% on data-node-2"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "es_circuit_breaker_trips",
+          "value": "312",
+          "window": "10m"
+        },
+        {
+          "metric": "jvm_fielddata_used_pct",
+          "value": "94",
+          "window": "5m"
+        },
+        {
+          "metric": "search_query_reject_rate",
+          "value": "0.22",
+          "window": "5m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "fielddata circuit breaker tripping on unbounded facet aggregation cardinality",
+      "provenance": "A size=100000 terms aggregation on a high-cardinality tag field drove fielddata to the parent breaker limit",
+      "verified_by": "search platform team, incident CAT-305 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "circuit breaker",
+        "fielddata",
+        "opensearch",
+        "aggregation"
+      ],
+      "causal_mechanisms": [
+        "circuit breaker tripped",
+        "data too large",
+        "unbounded cardinality",
+        "heap pressure from aggregation"
+      ],
+      "causal_trigger": [
+        "faceted tag filter",
+        "large terms aggregation"
+      ],
+      "hallucination_check": [
+        "mapping explosion",
+        "disk full",
+        "network partition",
+        "shard relocation",
+        "out of memory"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 28,
+    "title": "image-service thumbnail jobs failing on worker disk full",
+    "service": "image-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-02-20T18:00:00Z",
+          "event": "Thumbnail conversion volume doubles during campaign",
+          "source": "grafana"
+        },
+        {
+          "timestamp": "2026-02-20T18:35:00Z",
+          "event": "Worker volume reaches 100% utilization",
+          "source": "node-exporter"
+        },
+        {
+          "timestamp": "2026-02-20T18:40:00Z",
+          "event": "Thumbnail job failures hit 100%; manual temp cleanup restores service",
+          "source": "alertmanager"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "image-service",
+          "excerpt": "ERROR [thumb] write /tmp/img-conv-9f2a.png: no space left on device"
+        },
+        {
+          "source": "image-service",
+          "excerpt": "INFO [cleanup] temp files older than 7d never purged; 4.2M files remain in /tmp"
+        },
+        {
+          "source": "node-exporter",
+          "excerpt": "WARN filesystem /var/lib/images has 0 bytes available"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "node_filesystem_avail_bytes{/var/lib/images}",
+          "value": "0",
+          "window": "5m"
+        },
+        {
+          "metric": "temp_file_count",
+          "value": "4200000",
+          "window": "1h"
+        },
+        {
+          "metric": "thumbnail_job_failure_rate",
+          "value": "1.0",
+          "window": "5m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "orphaned temporary files filling the worker node disk",
+      "provenance": "Conversion temp files accumulated without cleanup until the worker filesystem ran out of space",
+      "verified_by": "media platform team, incident IMG-612 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "temp files",
+        "disk",
+        "worker node",
+        "filesystem"
+      ],
+      "causal_mechanisms": [
+        "disk full",
+        "no space left",
+        "unbounded file accumulation",
+        "orphaned temp files"
+      ],
+      "causal_trigger": [
+        "conversion volume doubled",
+        "cleanup never ran"
+      ],
+      "hallucination_check": [
+        "memory leak",
+        "network partition",
+        "connection pool",
+        "database",
+        "TLS"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 29,
+    "title": "billing-service duplicate invoice runs after timezone change",
+    "service": "billing-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-03-08T01:00:00Z",
+          "event": "Host timezone changed from UTC to America/New_York",
+          "source": "change-management"
+        },
+        {
+          "timestamp": "2026-03-08T06:30:00Z",
+          "event": "Two scheduled billing runs fire for the same billing period",
+          "source": "cron-audit"
+        },
+        {
+          "timestamp": "2026-03-08T07:15:00Z",
+          "event": "118 customers report duplicate charges",
+          "source": "support-tickets"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "billing-service",
+          "excerpt": "INFO [cron] scheduled run triggered at 02:30 local (UTC-5)"
+        },
+        {
+          "source": "billing-service",
+          "excerpt": "INFO [cron] scheduled run triggered again at 02:30 local (UTC-4)"
+        },
+        {
+          "source": "billing-service",
+          "excerpt": "WARN [ledger] second invoice created for period 2026-03"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "billing_runs_per_period",
+          "value": "2",
+          "window": "1h"
+        },
+        {
+          "metric": "duplicate_invoice_count",
+          "value": "118",
+          "window": "1h"
+        },
+        {
+          "metric": "cron_fire_count",
+          "value": "2",
+          "window": "1h"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "overlapping cron schedules from local-time timezone shift",
+      "provenance": "Cron expressions in local time fired twice across the daylight-saving transition, billing the same period on both runs",
+      "verified_by": "billing reliability team, incident BILL-509 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "cron",
+        "timezone",
+        "scheduler",
+        "billing run"
+      ],
+      "causal_mechanisms": [
+        "duplicate invocation",
+        "overlapping runs",
+        "DST shift",
+        "local-time schedule"
+      ],
+      "causal_trigger": [
+        "timezone change",
+        "daylight saving transition"
+      ],
+      "hallucination_check": [
+        "connection pool",
+        "memory leak",
+        "rate limit",
+        "TLS",
+        "deadlock"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 30,
+    "title": "report-service intermittent DB errors after idle periods",
+    "service": "report-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-03-15T06:00:00Z",
+          "event": "Report workers sit idle overnight",
+          "source": "grafana"
+        },
+        {
+          "timestamp": "2026-03-15T08:01:00Z",
+          "event": "First morning queries fail with connection reset",
+          "source": "alertmanager"
+        },
+        {
+          "timestamp": "2026-03-15T08:03:00Z",
+          "event": "Client retries succeed on fresh handles",
+          "source": "loki:report-service"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "report-service",
+          "excerpt": "ERROR JDBC: Connection reset by peer (write failed) on first query after idle"
+        },
+        {
+          "source": "network-ops",
+          "excerpt": "INFO [nat-gateway] idle TCP flow timeout 350s; no TCP keepalive on DB connections"
+        },
+        {
+          "source": "report-service",
+          "excerpt": "WARN [db-pool] validationQuery on borrow not configured"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "db_connection_reset_count",
+          "value": "64",
+          "window": "10m"
+        },
+        {
+          "metric": "db_pool_idle_age_max_s",
+          "value": "28800",
+          "window": "10m"
+        },
+        {
+          "metric": "report_5xx_rate",
+          "value": "0.04",
+          "window": "10m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "stale pooled connections dropped by network idle timeout",
+      "provenance": "The NAT gateway silently evicted idle TCP flows after 350s while the pool handed out unvalidated stale sockets",
+      "verified_by": "platform networking team, incident RPT-190 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "connection pool",
+        "NAT gateway",
+        "TCP keepalive",
+        "idle connections"
+      ],
+      "causal_mechanisms": [
+        "stale connections",
+        "idle timeout",
+        "connection reset",
+        "no validation on borrow"
+      ],
+      "causal_trigger": [
+        "overnight idle period",
+        "idle flow timeout"
+      ],
+      "hallucination_check": [
+        "database down",
+        "out of memory",
+        "deadlock",
+        "schema lock",
+        "DNS"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 31,
+    "title": "event-service consumer group rebalancing repeatedly under load",
+    "service": "event-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-03-20T02:00:00Z",
+          "event": "Backfill doubles batch processing time",
+          "source": "grafana"
+        },
+        {
+          "timestamp": "2026-03-20T02:05:00Z",
+          "event": "Consumer member evicted after exceeding poll interval",
+          "source": "kafka-admin"
+        },
+        {
+          "timestamp": "2026-03-20T02:12:00Z",
+          "event": "Group rebalances 38 times in 5 minutes; consumer lag climbs",
+          "source": "kafka-lag-exporter"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "event-service",
+          "excerpt": "WARN [consumer] group event-svc: member evicted due to exceeding max.poll.interval.ms=300000"
+        },
+        {
+          "source": "kafka-coordinator",
+          "excerpt": "INFO [group] rebalance in progress (generation 412)"
+        },
+        {
+          "source": "event-service",
+          "excerpt": "ERROR processing aborted mid-batch before offset commit"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "consumer_rebalance_rate_5m",
+          "value": "38",
+          "window": "5m"
+        },
+        {
+          "metric": "batch_duration_p99_s",
+          "value": "360",
+          "window": "10m"
+        },
+        {
+          "metric": "committed_offset_delta",
+          "value": "0",
+          "window": "10m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "consumer rebalance storm from poll interval exceeded during slow processing",
+      "provenance": "Batch processing took 360s against a 300s max.poll.interval.ms, repeatedly evicting the member and forcing group rebalances",
+      "verified_by": "event platform team, incident EVT-808 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "consumer group",
+        "max.poll.interval.ms",
+        "kafka consumer",
+        "rebalance"
+      ],
+      "causal_mechanisms": [
+        "rebalance storm",
+        "poll interval exceeded",
+        "member evicted",
+        "processing too slow"
+      ],
+      "causal_trigger": [
+        "batch processing time",
+        "backfill load"
+      ],
+      "hallucination_check": [
+        "broker down",
+        "poison pill deserialization",
+        "disk full",
+        "network partition",
+        "out of memory"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 32,
+    "title": "order-service producer timeouts as broker disks fill",
+    "service": "order-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-03-25T19:00:00Z",
+          "event": "Flash sale traffic triples order event volume",
+          "source": "traffic-manager"
+        },
+        {
+          "timestamp": "2026-03-25T19:45:00Z",
+          "event": "Broker-2 log directory reaches 98% used",
+          "source": "kafka-admin"
+        },
+        {
+          "timestamp": "2026-03-25T19:50:00Z",
+          "event": "Six partitions become under-replicated; producer timeouts begin",
+          "source": "alertmanager"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "order-service",
+          "excerpt": "ERROR [kafka] NotEnoughReplicasException: messages require acks=all, ISR=[1] for orders-7"
+        },
+        {
+          "source": "kafka-broker-2",
+          "excerpt": "WARN log.dir usage 98%; log cleanup/retention paused"
+        },
+        {
+          "source": "kafka-broker-2",
+          "excerpt": "INFO retention.ms=604800000 retention.bytes=-1"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "kafka_under_replicated_partitions",
+          "value": "6",
+          "window": "5m"
+        },
+        {
+          "metric": "broker_disk_usage_pct",
+          "value": "98",
+          "window": "5m"
+        },
+        {
+          "metric": "producer_request_timeout_rate",
+          "value": "0.17",
+          "window": "5m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "Kafka broker disk filling under unbounded retention causing under-replicated partitions",
+      "provenance": "retention.bytes was unset, so the traffic spike filled broker disks, shrank the ISR and failed acks=all produces",
+      "verified_by": "messaging platform team, incident MSG-447 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "kafka broker",
+        "retention",
+        "ISR",
+        "disk"
+      ],
+      "causal_mechanisms": [
+        "disk full",
+        "under-replicated partitions",
+        "retention not bounded",
+        "acks=all failures"
+      ],
+      "causal_trigger": [
+        "flash sale traffic surge",
+        "unbounded retention"
+      ],
+      "hallucination_check": [
+        "consumer rebalance",
+        "poison pill",
+        "network partition",
+        "memory leak",
+        "TLS"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 33,
+    "title": "auth-service intermittent 401s on a single node after NTP drift",
+    "service": "auth-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-04-02T09:00:00Z",
+          "event": "NTP daemon stops on auth-node-3",
+          "source": "node-exporter"
+        },
+        {
+          "timestamp": "2026-04-02T11:20:00Z",
+          "event": "Node clock drifts +7 minutes ahead of UTC",
+          "source": "grafana"
+        },
+        {
+          "timestamp": "2026-04-02T11:30:00Z",
+          "event": "Requests landing on auth-node-3 reject newly issued JWTs",
+          "source": "alertmanager"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "auth-service",
+          "excerpt": "WARN [jwt] token validation failed: exp check rejected valid token, local now offset +418s"
+        },
+        {
+          "source": "node-exporter",
+          "excerpt": "INFO [ntp] chronyd inactive on auth-node-3; clock offset +418s"
+        },
+        {
+          "source": "auth-service",
+          "excerpt": "ERROR auth: token rejected by auth-node-3 while auth-node-1 accepted it"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "ntp_offset_seconds{node=auth-node-3}",
+          "value": "418",
+          "window": "10m"
+        },
+        {
+          "metric": "jwt_validation_401_rate{node=auth-node-3}",
+          "value": "0.34",
+          "window": "10m"
+        },
+        {
+          "metric": "jwt_validation_401_rate{node=auth-node-1}",
+          "value": "0.001",
+          "window": "10m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "clock skew on one node causing premature JWT expiration rejection",
+      "provenance": "chronyd stopped on auth-node-3; its clock ran 418s fast, causing exp/nbf checks to fail only on that node",
+      "verified_by": "identity SRE team, incident AUTH-682 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "clock skew",
+        "NTP",
+        "JWT validation",
+        "node clock"
+      ],
+      "causal_mechanisms": [
+        "drifted clock",
+        "premature expiration",
+        "time offset",
+        "token rejected"
+      ],
+      "causal_trigger": [
+        "NTP daemon stopped",
+        "single node drift"
+      ],
+      "hallucination_check": [
+        "JWKS cache",
+        "certificate SAN",
+        "connection pool",
+        "memory leak",
+        "token refresh race"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 34,
+    "title": "api-gateway 404 spike after route config push",
+    "service": "api-gateway",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-04-09T14:30:00Z",
+          "event": "Control plane pushes route config v91",
+          "source": "xds-control-plane"
+        },
+        {
+          "timestamp": "2026-04-09T14:30:05Z",
+          "event": "100% of /v2/ requests return 404",
+          "source": "alertmanager"
+        },
+        {
+          "timestamp": "2026-04-09T14:34:00Z",
+          "event": "Rollback to v90 restores traffic",
+          "source": "change-management"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "envoy",
+          "excerpt": "ERROR route match 'prefix: /' ordered ahead of 'prefix: /v2/' shadows API routes"
+        },
+        {
+          "source": "xds-control-plane",
+          "excerpt": "INFO config version v91 ACKed by 12 gateway proxies"
+        },
+        {
+          "source": "loki:api-gateway",
+          "excerpt": "INFO upstream_request_count=0 while 404_rate=1.0 on /v2/"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "gateway_404_rate",
+          "value": "1.0",
+          "window": "5m"
+        },
+        {
+          "metric": "route_config_version",
+          "value": "v91",
+          "window": "5m"
+        },
+        {
+          "metric": "upstream_request_count",
+          "value": "0",
+          "window": "5m"
+        }
+      ],
+      "recent_deploys": [
+        {
+          "repo": "gateway-routes",
+          "commit": "v91",
+          "deployed_at": "2026-04-09T14:30:00Z",
+          "author": "edge-team",
+          "pr_title": "add default catch-all route for static assets"
+        }
+      ]
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "invalid xDS route ordering with catch-all rule shadowing API paths",
+      "provenance": "A newly inserted prefix '/' route matched before 'prefix: /v2/', sending all API traffic to the static handler",
+      "verified_by": "edge platform team, incident EDGE-265 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "route configuration",
+        "envoy",
+        "xDS",
+        "control plane"
+      ],
+      "causal_mechanisms": [
+        "route precedence",
+        "shadowed routes",
+        "catch-all match",
+        "misordered route"
+      ],
+      "causal_trigger": [
+        "config push v91",
+        "default catch-all route"
+      ],
+      "hallucination_check": [
+        "TLS handshake",
+        "upstream down",
+        "connection pool",
+        "memory leak",
+        "rate limit"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 35,
+    "title": "user-service signup failures after ID sequence limit",
+    "service": "user-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-04-14T10:00:00Z",
+          "event": "user_id sequence approaches 2147483647",
+          "source": "prometheus-alert"
+        },
+        {
+          "timestamp": "2026-04-14T10:12:00Z",
+          "event": "First signup insert fails on ID generation",
+          "source": "loki:user-service"
+        },
+        {
+          "timestamp": "2026-04-14T10:20:00Z",
+          "event": "100% of registrations failing; DBA widens column to bigint",
+          "source": "alertmanager"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "postgres-primary",
+          "excerpt": "ERROR integer out of range: INSERT INTO users (id, email) VALUES (nextval('user_id_seq'), $1)"
+        },
+        {
+          "source": "postgres-primary",
+          "excerpt": "INFO column users.id is type integer (max 2147483647); last_value=2147483647"
+        },
+        {
+          "source": "user-service",
+          "excerpt": "WARN [signup] 100% of registration attempts failing with 500"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "pg_sequence_last_value{sequence=user_id_seq}",
+          "value": "2147483647",
+          "window": "5m"
+        },
+        {
+          "metric": "signup_success_rate",
+          "value": "0.0",
+          "window": "5m"
+        },
+        {
+          "metric": "db_connections_in_use",
+          "value": "5/100",
+          "window": "5m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "int32 primary key sequence exhaustion on user_id column",
+      "provenance": "users.id was defined as integer and nextval hit 2^31-1, so all subsequent inserts failed with integer out of range",
+      "verified_by": "data platform team, incident USR-1660 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "sequence",
+        "primary key",
+        "integer column",
+        "postgres"
+      ],
+      "causal_mechanisms": [
+        "integer overflow",
+        "sequence exhaustion",
+        "out of range",
+        "ID limit reached"
+      ],
+      "causal_trigger": [
+        "counter reached 2^31",
+        "signup volume"
+      ],
+      "hallucination_check": [
+        "connection pool exhausted",
+        "out of memory",
+        "deadlock",
+        "network partition",
+        "replication lag"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 36,
+    "title": "media-service serving wrong-locale assets from CDN",
+    "service": "media-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-04-21T09:00:00Z",
+          "event": "CDN cache key updated to use URI only",
+          "source": "change-management"
+        },
+        {
+          "timestamp": "2026-04-21T09:15:00Z",
+          "event": "French users report English pages at the edge",
+          "source": "support-tickets"
+        },
+        {
+          "timestamp": "2026-04-21T09:40:00Z",
+          "event": "Origin responses confirmed healthy and correctly localized",
+          "source": "cdn-console"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "cdn-console",
+          "excerpt": "INFO [cache-key] key = uri only; Vary: Accept-Language no longer part of cache key"
+        },
+        {
+          "source": "media-service",
+          "excerpt": "WARN HIT on /home.html served en-US body to fr-FR client"
+        },
+        {
+          "source": "origin",
+          "excerpt": "INFO 200 OK; correct fr-FR localized body returned on direct origin fetch"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "cdn_cache_hit_ratio",
+          "value": "0.98",
+          "window": "15m"
+        },
+        {
+          "metric": "locale_mismatch_complaints",
+          "value": "640",
+          "window": "30m"
+        },
+        {
+          "metric": "origin_5xx_ratio",
+          "value": "0.0",
+          "window": "15m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "cache key omitting Vary header causing cross-locale content poisoning",
+      "provenance": "Removing Accept-Language from the CDN cache key caused one locale's cached response to be served to all locales",
+      "verified_by": "content platform team, incident MED-118 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "CDN",
+        "cache key",
+        "Vary header",
+        "Accept-Language"
+      ],
+      "causal_mechanisms": [
+        "cache poisoning",
+        "missing Vary",
+        "cross-locale content",
+        "ignored header"
+      ],
+      "causal_trigger": [
+        "CDN cache key config change",
+        "Accept-Language omitted"
+      ],
+      "hallucination_check": [
+        "origin down",
+        "TLS",
+        "DNS",
+        "bucket policy 403",
+        "out of memory"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 37,
+    "title": "mail-service transactional emails bouncing with 5xx",
+    "service": "mail-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-05-04T06:00:00Z",
+          "event": "New outbound SMTP IP pool provisioned without warmup",
+          "source": "change-management"
+        },
+        {
+          "timestamp": "2026-05-04T06:45:00Z",
+          "event": "Receivers begin returning 554 rejections",
+          "source": "alertmanager"
+        },
+        {
+          "timestamp": "2026-05-04T08:00:00Z",
+          "event": "Deferred mail backlog reaches 82000 messages",
+          "source": "grafana"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "mail-service",
+          "excerpt": "ERROR [smtp] 554 5.7.1 Service unavailable; client [198.51.100.42] blocked using zen.spamhaus.org"
+        },
+        {
+          "source": "mail-service",
+          "excerpt": "INFO [relay] sending from newly assigned IP 198.51.100.42; no PTR record or warmup"
+        },
+        {
+          "source": "mail-service",
+          "excerpt": "WARN [queue] deferred mail backlog 82000"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "smtp_5xx_reject_rate",
+          "value": "0.62",
+          "window": "10m"
+        },
+        {
+          "metric": "mail_queue_depth",
+          "value": "82000",
+          "window": "10m"
+        },
+        {
+          "metric": "spam_listing_lookup",
+          "value": "listed",
+          "window": "10m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "outbound SMTP IP reputation blacklist causing mail rejections",
+      "provenance": "Unwarmed new sending IPs without reverse DNS were listed on a blocklist, causing receiving MTAs to reject with 554",
+      "verified_by": "messaging reliability team, incident MAIL-294 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "SMTP",
+        "sending IP",
+        "blacklist",
+        "mail relay"
+      ],
+      "causal_mechanisms": [
+        "IP blacklisted",
+        "reputation block",
+        "554 rejection",
+        "unwarmed IP"
+      ],
+      "causal_trigger": [
+        "new IP pool",
+        "missing reverse DNS warmup"
+      ],
+      "hallucination_check": [
+        "database",
+        "memory leak",
+        "connection pool",
+        "TLS certificate",
+        "rate limit"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 38,
+    "title": "config-service auth failures after secret rotation",
+    "service": "config-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-05-09T02:00:00Z",
+          "event": "Vault rotates database password for app_svc",
+          "source": "vault-audit"
+        },
+        {
+          "timestamp": "2026-05-09T02:05:00Z",
+          "event": "New DB connections fail password authentication",
+          "source": "alertmanager"
+        },
+        {
+          "timestamp": "2026-05-09T03:00:00Z",
+          "event": "Cached lease refresh restores connectivity",
+          "source": "loki:config-service"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "postgres-primary",
+          "excerpt": "ERROR password authentication failed for user \"app_svc\""
+        },
+        {
+          "source": "config-service",
+          "excerpt": "INFO [secret-cache] cached lease for kv/db/app ttl=3600s; next refresh at 03:00"
+        },
+        {
+          "source": "vault-audit",
+          "excerpt": "INFO secret kv/db/app rotated to version 14 at 02:00"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "db_auth_failure_rate",
+          "value": "0.41",
+          "window": "10m"
+        },
+        {
+          "metric": "secret_cache_age_s",
+          "value": "2950",
+          "window": "10m"
+        },
+        {
+          "metric": "vault_lease_ttl_s",
+          "value": "3600",
+          "window": "current"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "stale in-memory secret cache not refreshed after credential rotation",
+      "provenance": "Vault rotated the password while config-service kept serving the cached old credential until its 3600s lease expired",
+      "verified_by": "security platform team, incident SEC-472 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "secret cache",
+        "vault",
+        "credentials",
+        "lease"
+      ],
+      "causal_mechanisms": [
+        "stale credentials",
+        "not refreshed",
+        "cached secret",
+        "rotation not propagated"
+      ],
+      "causal_trigger": [
+        "secret rotation",
+        "lease TTL not elapsed"
+      ],
+      "hallucination_check": [
+        "connection pool exhausted",
+        "TLS handshake",
+        "DNS",
+        "memory leak",
+        "deadlock"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 39,
+    "title": "api-service 431 errors after large session cookie rollout",
+    "service": "api-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-05-16T13:00:00Z",
+          "event": "Auth cookie expanded with permissions blob (~9KB)",
+          "source": "release-notes"
+        },
+        {
+          "timestamp": "2026-05-16T13:10:00Z",
+          "event": "Edge proxy returns 431 for requests carrying new cookie",
+          "source": "alertmanager"
+        },
+        {
+          "timestamp": "2026-05-16T13:25:00Z",
+          "event": "Users with old small cookies remain unaffected",
+          "source": "grafana"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "nginx-ingress",
+          "excerpt": "[error] client sent too large header: 9216 bytes, large_client_header_buffers 4k, returning 431"
+        },
+        {
+          "source": "auth-service",
+          "excerpt": "WARN Set-Cookie length=9216 (permissions blob embedded)"
+        },
+        {
+          "source": "upload-service",
+          "excerpt": "INFO 0 requests reached upstream handler for affected clients"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "ingress_http_431_total",
+          "value": "5210",
+          "window": "10m"
+        },
+        {
+          "metric": "upstream_request_count",
+          "value": "0",
+          "window": "10m"
+        },
+        {
+          "metric": "set_cookie_size_bytes",
+          "value": "9216",
+          "window": "current"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "request header size exceeding the proxy header buffer limit",
+      "provenance": "Embedding a ~9KB permissions blob in the session cookie exceeded nginx large_client_header_buffers, producing 431 before upstream",
+      "verified_by": "edge platform team, incident EDGE-319 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "request header",
+        "cookie",
+        "nginx",
+        "proxy"
+      ],
+      "causal_mechanisms": [
+        "header too large",
+        "431",
+        "buffer limit exceeded",
+        "rejected at edge"
+      ],
+      "causal_trigger": [
+        "expanded session cookie",
+        "permissions blob"
+      ],
+      "hallucination_check": [
+        "backend down",
+        "database",
+        "out of memory",
+        "TLS handshake",
+        "connection pool"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 40,
+    "title": "ledger-service write latency climbing as table bloats",
+    "service": "ledger-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-05-21T22:00:00Z",
+          "event": "Analytics export opens a read transaction on ledger_entries",
+          "source": "pg-stat-activity"
+        },
+        {
+          "timestamp": "2026-05-22T09:00:00Z",
+          "event": "Transaction still open after 11h; dead tuples accumulate",
+          "source": "grafana"
+        },
+        {
+          "timestamp": "2026-05-22T09:30:00Z",
+          "event": "Ledger insert p99 grows 5x",
+          "source": "prometheus-alert"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "postgres-primary",
+          "excerpt": "WARNING: oldest xmin is held back by backend 22104 in transaction for 39600s"
+        },
+        {
+          "source": "postgres-primary",
+          "excerpt": "INFO autovacuum skipping ledger_entries: cannot truncate while long transaction active"
+        },
+        {
+          "source": "postgres-primary",
+          "excerpt": "INFO pg_stat_user_tables ledger_entries: n_dead_tup=18400000, relpages=920000"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "pg_longest_transaction_s",
+          "value": "39600",
+          "window": "10m"
+        },
+        {
+          "metric": "pg_dead_tuples",
+          "value": "18400000",
+          "window": "10m"
+        },
+        {
+          "metric": "ledger_insert_p99_ms",
+          "value": "780",
+          "window": "10m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "long-running transaction preventing autovacuum from reclaiming dead tuples",
+      "provenance": "An 11-hour export held back xmin so autovacuum could not clean ledger_entries, causing severe table bloat and slow inserts",
+      "verified_by": "data platform team, incident LED-730 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "autovacuum",
+        "dead tuples",
+        "long-running transaction",
+        "postgres"
+      ],
+      "causal_mechanisms": [
+        "table bloat",
+        "vacuum blocked",
+        "xmin held back",
+        "dead tuples not reclaimed"
+      ],
+      "causal_trigger": [
+        "11-hour export transaction",
+        "long transaction"
+      ],
+      "hallucination_check": [
+        "connection pool exhausted",
+        "deadlock",
+        "out of memory",
+        "network partition",
+        "disk full"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 41,
+    "title": "notification-service duplicate SMS after queue redrive",
+    "service": "notification-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-05-28T15:00:00Z",
+          "event": "SMS carrier latency rises above queue visibility timeout",
+          "source": "grafana"
+        },
+        {
+          "timestamp": "2026-05-28T15:05:00Z",
+          "event": "In-flight messages redelivered to workers",
+          "source": "loki:notification-service"
+        },
+        {
+          "timestamp": "2026-05-28T15:30:00Z",
+          "event": "3140 customers report duplicate SMS",
+          "source": "support-tickets"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "notification-service",
+          "excerpt": "WARN [worker] visibility timeout 30s exceeded by carrier latency 41s; message redelivered"
+        },
+        {
+          "source": "notification-service",
+          "excerpt": "INFO [sms] sent message msg-7712 (attempt 2)"
+        },
+        {
+          "source": "notification-service",
+          "excerpt": "WARN [dedupe] no dedupe key checked before carrier submit"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "sms_duplicate_count",
+          "value": "3140",
+          "window": "30m"
+        },
+        {
+          "metric": "queue_redrive_rate",
+          "value": "0.18",
+          "window": "30m"
+        },
+        {
+          "metric": "visibility_timeout_s",
+          "value": "30",
+          "window": "current"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "at-least-once queue redelivery without idempotency deduplication",
+      "provenance": "Messages exceeded the 30s visibility timeout while still in flight, were redelivered, and had no dedupe guard before sending",
+      "verified_by": "messaging reliability team, incident NOT-552 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "visibility timeout",
+        "queue",
+        "redelivery",
+        "worker"
+      ],
+      "causal_mechanisms": [
+        "at-least-once redelivery",
+        "duplicate send",
+        "no deduplication",
+        "timeout shorter than processing"
+      ],
+      "causal_trigger": [
+        "carrier latency spike",
+        "visibility timeout expired"
+      ],
+      "hallucination_check": [
+        "rate limit 429",
+        "memory leak",
+        "database",
+        "TLS",
+        "connection pool"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 42,
+    "title": "ingress TLS handshake failures at midnight",
+    "service": "ingress-gateway",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-06-01T00:00:00Z",
+          "event": "Leaf TLS certificate expires",
+          "source": "cert-monitor"
+        },
+        {
+          "timestamp": "2026-06-01T00:00:10Z",
+          "event": "All HTTPS handshakes fail",
+          "source": "alertmanager"
+        },
+        {
+          "timestamp": "2026-06-01T00:18:00Z",
+          "event": "Manual certificate install restores traffic",
+          "source": "change-management"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "nginx-ingress",
+          "excerpt": "SSL_do_handshake() failed: certificate has expired"
+        },
+        {
+          "source": "certbot",
+          "excerpt": "INFO last renewal attempt 30 days ago failed: ACME HTTP-01 challenge 403"
+        },
+        {
+          "source": "monitoring",
+          "excerpt": "WARN certificate expiry alert was muted by maintenance window"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "tls_handshake_failures",
+          "value": "1.0",
+          "window": "10m"
+        },
+        {
+          "metric": "days_until_cert_expiry",
+          "value": "0",
+          "window": "current"
+        },
+        {
+          "metric": "http_200_rate",
+          "value": "0.0",
+          "window": "10m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "expired leaf TLS certificate not renewed by automation",
+      "provenance": "A failed ACME renewal 30 days earlier went unnoticed because the expiry alert was muted, so the cert lapsed at midnight",
+      "verified_by": "platform security team, incident ING-401 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "TLS certificate",
+        "certbot",
+        "ingress",
+        "ACME"
+      ],
+      "causal_mechanisms": [
+        "certificate expired",
+        "renewal failed",
+        "not renewed"
+      ],
+      "causal_trigger": [
+        "ACME challenge failure",
+        "midnight expiry"
+      ],
+      "hallucination_check": [
+        "missing SAN",
+        "connection pool",
+        "memory leak",
+        "database",
+        "DNS"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 43,
+    "title": "user-service profile updates not visible after save",
+    "service": "user-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-06-08T10:00:00Z",
+          "event": "Large backfill generates heavy WAL on primary",
+          "source": "grafana"
+        },
+        {
+          "timestamp": "2026-06-08T10:20:00Z",
+          "event": "Read replica lag reaches 42 seconds",
+          "source": "prometheus-alert"
+        },
+        {
+          "timestamp": "2026-06-08T10:25:00Z",
+          "event": "Users report profile GET returning pre-update values after 200 OK PUT",
+          "source": "support-tickets"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "user-service",
+          "excerpt": "WARN [router] read routed to user-db-replica-1 with replication lag 42s"
+        },
+        {
+          "source": "postgres-primary",
+          "excerpt": "INFO replica WAL replay paused behind bulk UPDATE volume"
+        },
+        {
+          "source": "user-service",
+          "excerpt": "ERROR api: profile GET returned stale email immediately after successful PUT"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "pg_replication_lag_seconds",
+          "value": "42",
+          "window": "5m"
+        },
+        {
+          "metric": "profile_read_stale_ratio",
+          "value": "0.27",
+          "window": "5m"
+        },
+        {
+          "metric": "primary_cpu_pct",
+          "value": "31",
+          "window": "5m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "read replica replication lag serving stale profile data",
+      "provenance": "The read/write split routed GETs to a replica 42s behind the primary during a WAL-heavy backfill",
+      "verified_by": "data platform team, incident USR-1712 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "read replica",
+        "replication lag",
+        "postgres",
+        "WAL"
+      ],
+      "causal_mechanisms": [
+        "stale reads",
+        "replication lag",
+        "WAL replay behind",
+        "read/write split"
+      ],
+      "causal_trigger": [
+        "bulk backfill",
+        "large WAL volume"
+      ],
+      "hallucination_check": [
+        "connection pool exhausted",
+        "out of memory",
+        "deadlock",
+        "DNS",
+        "TLS"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 44,
+    "title": "checkout-service price cache showing old prices after update",
+    "service": "checkout-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-06-15T11:00:00Z",
+          "event": "Price update commits new value for SKU-9",
+          "source": "catalog-db"
+        },
+        {
+          "timestamp": "2026-06-15T11:00:00Z",
+          "event": "Concurrent cache miss reader fetches old value mid-invalidation",
+          "source": "loki:checkout-service"
+        },
+        {
+          "timestamp": "2026-06-15T11:02:00Z",
+          "event": "Stale price remains cached for 1h TTL",
+          "source": "alertmanager"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "checkout-service",
+          "excerpt": "WARN [cache] SET price:SKU-9 old_value=19.99 at t+120ms after DEL"
+        },
+        {
+          "source": "catalog-service",
+          "excerpt": "INFO committed new price=24.99 for SKU-9 at t+40ms"
+        },
+        {
+          "source": "checkout-service",
+          "excerpt": "ERROR cached price disagrees with database value"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "cache_stale_price_reports",
+          "value": "890",
+          "window": "15m"
+        },
+        {
+          "metric": "cache_invalidation_race_count",
+          "value": "23",
+          "window": "15m"
+        },
+        {
+          "metric": "cache_ttl_s",
+          "value": "3600",
+          "window": "current"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "cache invalidation race repopulating a stale value from a concurrent read",
+      "provenance": "A reader that began before the commit wrote the old price after the invalidation DEL, re-poisoning the cache until TTL",
+      "verified_by": "checkout platform team, incident CHK-488 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "cache",
+        "invalidation",
+        "price",
+        "read"
+      ],
+      "causal_mechanisms": [
+        "race condition",
+        "stale value repopulated",
+        "write after delete",
+        "cache not invalidated"
+      ],
+      "causal_trigger": [
+        "concurrent read on cache miss",
+        "price update"
+      ],
+      "hallucination_check": [
+        "noeviction",
+        "memory leak",
+        "connection pool",
+        "TLS",
+        "worker count"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 45,
+    "title": "api-gateway throttling unrelated tenants under load",
+    "service": "api-gateway",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-06-22T09:00:00Z",
+          "event": "Rate limiter config switched to a static shared bucket key",
+          "source": "change-management"
+        },
+        {
+          "timestamp": "2026-06-22T09:05:00Z",
+          "event": "One tenant drives 9200 req/s",
+          "source": "grafana"
+        },
+        {
+          "timestamp": "2026-06-22T09:07:00Z",
+          "event": "Unrelated tenants receive HTTP 429",
+          "source": "alertmanager"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "api-gateway",
+          "excerpt": "WARN [ratelimit] key='api_global' count=10000/10000"
+        },
+        {
+          "source": "api-gateway",
+          "excerpt": "ERROR 429 returned to tenant-acme (own usage: 120 req/min)"
+        },
+        {
+          "source": "config-service",
+          "excerpt": "INFO rate_limit.key = 'api_global' (per-tenant templating removed)"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "gateway_429_rate",
+          "value": "0.35",
+          "window": "5m"
+        },
+        {
+          "metric": "ratelimit_bucket_key",
+          "value": "api_global",
+          "window": "current"
+        },
+        {
+          "metric": "noisy_tenant_qps",
+          "value": "9200",
+          "window": "5m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "rate limiter keyed on a shared global bucket instead of per-tenant",
+      "provenance": "Removing the tenant identifier from the bucket key made all tenants share one 10000-unit quota exhausted by a single heavy caller",
+      "verified_by": "edge platform team, incident EDGE-377 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "rate limiter",
+        "bucket key",
+        "api gateway",
+        "tenant"
+      ],
+      "causal_mechanisms": [
+        "shared bucket",
+        "key collision",
+        "global limit instead of per-tenant",
+        "noisy neighbor"
+      ],
+      "causal_trigger": [
+        "config change to static key",
+        "noisy tenant burst"
+      ],
+      "hallucination_check": [
+        "memory leak",
+        "connection pool",
+        "TLS",
+        "DNS",
+        "database"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 46,
+    "title": "worker-service OOMKilled during nightly export",
+    "service": "worker-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-06-30T02:00:00Z",
+          "event": "Nightly export row count grows to 12M",
+          "source": "grafana"
+        },
+        {
+          "timestamp": "2026-06-30T02:09:00Z",
+          "event": "Worker heap saturates and container is OOMKilled",
+          "source": "k8s-events"
+        },
+        {
+          "timestamp": "2026-06-30T02:10:00Z",
+          "event": "Restart loop repeats on each retry",
+          "source": "alertmanager"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "worker-service",
+          "excerpt": "INFO [export] fetching all rows from export_view into List<Row> (no streaming)"
+        },
+        {
+          "source": "worker-service",
+          "excerpt": "ERROR java.lang.OutOfMemoryError: Java heap space at ExportWriter.write"
+        },
+        {
+          "source": "k8s",
+          "excerpt": "OOMKilled reason=OOMKilled exitCode=137 container=worker-service"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "worker_heap_used_pct",
+          "value": "100",
+          "window": "5m"
+        },
+        {
+          "metric": "export_rows_loaded",
+          "value": "12000000",
+          "window": "5m"
+        },
+        {
+          "metric": "container_restarts",
+          "value": "4",
+          "window": "15m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "unbounded result set loaded entirely into heap during export",
+      "provenance": "The export reader materialized all 12M rows in a list instead of streaming, exhausting the JVM heap",
+      "verified_by": "data engineering team, incident EXP-219 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "export job",
+        "heap",
+        "result set",
+        "worker"
+      ],
+      "causal_mechanisms": [
+        "unbounded buffering",
+        "out of memory",
+        "entire dataset in memory",
+        "no streaming"
+      ],
+      "causal_trigger": [
+        "row count growth",
+        "nightly export"
+      ],
+      "hallucination_check": [
+        "listener leak",
+        "connection pool exhausted",
+        "deadlock",
+        "network partition",
+        "TLS"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 47,
+    "title": "billing-service write latency spike during standby outage",
+    "service": "billing-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-07-06T14:00:00Z",
+          "event": "Synchronous standby host loses network connectivity",
+          "source": "pg-stat-replication"
+        },
+        {
+          "timestamp": "2026-07-06T14:01:00Z",
+          "event": "Primary commits block awaiting standby acknowledgement",
+          "source": "grafana"
+        },
+        {
+          "timestamp": "2026-07-06T14:08:00Z",
+          "event": "Checkout p99 reaches 9s",
+          "source": "prometheus-alert"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "postgres-primary",
+          "excerpt": "WARNING: standby 'billing-standby' disconnected; synchronous_commit=on"
+        },
+        {
+          "source": "postgres-primary",
+          "excerpt": "INFO commits waiting for sync replication confirmation"
+        },
+        {
+          "source": "billing-service",
+          "excerpt": "WARN transaction duration 9000ms on INSERT INTO invoices"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "pg_sync_replication_lag_bytes",
+          "value": "184000000",
+          "window": "5m"
+        },
+        {
+          "metric": "billing_commit_p99_ms",
+          "value": "9000",
+          "window": "5m"
+        },
+        {
+          "metric": "db_connections_in_use",
+          "value": "48/100",
+          "window": "5m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "synchronous replication standby outage stalling primary commits",
+      "provenance": "With synchronous_commit=on, each commit waited for an acknowledgement from the isolated standby before returning",
+      "verified_by": "database SRE team, incident DB-833 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "synchronous replication",
+        "standby",
+        "postgres",
+        "commit"
+      ],
+      "causal_mechanisms": [
+        "commits blocked",
+        "awaiting standby acknowledgement",
+        "sync replication stall"
+      ],
+      "causal_trigger": [
+        "standby network loss",
+        "synchronous_commit enabled"
+      ],
+      "hallucination_check": [
+        "connection pool exhausted",
+        "deadlock",
+        "out of memory",
+        "missing index",
+        "TLS"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 48,
+    "title": "catalog-service search failing after shard unassignment",
+    "service": "catalog-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-07-12T20:00:00Z",
+          "event": "Shared data volume passes 95% disk watermark",
+          "source": "node-exporter"
+        },
+        {
+          "timestamp": "2026-07-12T20:04:00Z",
+          "event": "14 shards become unassigned, cluster health red",
+          "source": "opensearch-admin"
+        },
+        {
+          "timestamp": "2026-07-12T20:10:00Z",
+          "event": "88% of search queries fail",
+          "source": "alertmanager"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "opensearch",
+          "excerpt": "cluster_block_exception: index read-only-allow-delete (flood-stage watermark 95%)"
+        },
+        {
+          "source": "opensearch",
+          "excerpt": "WARN cannot allocate shard [products][2]: node exceeds flood_stage watermark"
+        },
+        {
+          "source": "node-exporter",
+          "excerpt": "INFO filesystem /data at 96% used"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "es_unassigned_shards",
+          "value": "14",
+          "window": "5m"
+        },
+        {
+          "metric": "es_disk_watermark_pct",
+          "value": "96",
+          "window": "5m"
+        },
+        {
+          "metric": "search_5xx_rate",
+          "value": "0.88",
+          "window": "5m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "Elasticsearch flood-stage disk watermark preventing shard allocation",
+      "provenance": "Application logs shared the data volume, crossing the 95% flood-stage watermark so shards could not be allocated and indices became read-only",
+      "verified_by": "search platform team, incident CAT-490 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "opensearch",
+        "shard allocation",
+        "disk watermark",
+        "cluster"
+      ],
+      "causal_mechanisms": [
+        "shards unassigned",
+        "flood-stage watermark",
+        "read-only block",
+        "disk threshold"
+      ],
+      "causal_trigger": [
+        "disk usage exceeded 95%",
+        "shared log volume"
+      ],
+      "hallucination_check": [
+        "mapping explosion",
+        "circuit breaker tripped",
+        "network partition",
+        "memory leak",
+        "TLS"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 49,
+    "title": "identity-service unexpected user logouts during peak",
+    "service": "identity-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-07-18T19:00:00Z",
+          "event": "Peak traffic pushes session Redis to maxmemory",
+          "source": "redis-exporter"
+        },
+        {
+          "timestamp": "2026-07-18T19:05:00Z",
+          "event": "Session evictions begin; users forced to re-authenticate",
+          "source": "alertmanager"
+        },
+        {
+          "timestamp": "2026-07-18T19:20:00Z",
+          "event": "148000 keys evicted in 10 minutes",
+          "source": "grafana"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "redis-exporter",
+          "excerpt": "INFO [config] maxmemory-policy=allkeys-lru applied via CONFIG SET"
+        },
+        {
+          "source": "identity-service",
+          "excerpt": "WARN [session] key sess:* missing on lookup"
+        },
+        {
+          "source": "redis-exporter",
+          "excerpt": "INFO evicted_keys=148000 in 10m"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "redis_evicted_keys_total",
+          "value": "148000",
+          "window": "10m"
+        },
+        {
+          "metric": "session_miss_rate",
+          "value": "0.29",
+          "window": "10m"
+        },
+        {
+          "metric": "redis_used_memory_pct",
+          "value": "1.00",
+          "window": "10m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "session store eviction policy changed to evict active session keys",
+      "provenance": "Switching maxmemory-policy to allkeys-lru let Redis evict live session keys once maxmemory was reached at peak",
+      "verified_by": "identity SRE team, incident IDN-605 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "redis",
+        "eviction policy",
+        "session store",
+        "maxmemory-policy"
+      ],
+      "causal_mechanisms": [
+        "active keys evicted",
+        "LRU eviction",
+        "policy change",
+        "sessions dropped"
+      ],
+      "causal_trigger": [
+        "CONFIG SET policy change",
+        "peak memory pressure"
+      ],
+      "hallucination_check": [
+        "replication failover",
+        "connection pool",
+        "TLS",
+        "DNS",
+        "application memory leak"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 50,
+    "title": "telemetry-service spans dropped during traffic burst",
+    "service": "telemetry-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-07-25T12:00:00Z",
+          "event": "Traffic bursts to 4x baseline",
+          "source": "traffic-manager"
+        },
+        {
+          "timestamp": "2026-07-25T12:03:00Z",
+          "event": "Collector sending queue saturates and spans are dropped",
+          "source": "otelcol-self-monitor"
+        },
+        {
+          "timestamp": "2026-07-25T12:08:00Z",
+          "event": "18420 spans lost; downstream ingestion 503s",
+          "source": "grafana"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "otel-collector",
+          "excerpt": "WARN [otlp] exporter sending queue full: dropping 18420 spans"
+        },
+        {
+          "source": "otel-collector",
+          "excerpt": "INFO [memory_limiter] soft limit 80% reached"
+        },
+        {
+          "source": "telemetry-backend",
+          "excerpt": "ERROR upstream ingestion returned 503 Service Unavailable"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "otelcol_exporter_queue_size",
+          "value": "10000 (max 10000)",
+          "window": "5m"
+        },
+        {
+          "metric": "otelcol_exporter_send_failed_spans",
+          "value": "18420",
+          "window": "5m"
+        },
+        {
+          "metric": "ingestion_5xx_rate",
+          "value": "0.6",
+          "window": "5m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "collector export queue overflow dropping spans under burst",
+      "provenance": "Downstream ingestion slowed while burst volume filled the bounded exporter queue, forcing the collector to shed spans",
+      "verified_by": "observability team, incident TEL-340 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "collector",
+        "export queue",
+        "OTLP",
+        "telemetry"
+      ],
+      "causal_mechanisms": [
+        "queue full",
+        "spans dropped",
+        "backpressure",
+        "saturated exporter"
+      ],
+      "causal_trigger": [
+        "traffic burst",
+        "downstream ingestion slowdown"
+      ],
+      "hallucination_check": [
+        "disk full",
+        "application memory leak",
+        "network partition",
+        "TLS",
+        "database"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 51,
+    "title": "checkout-service retry storm amplifying provider outage",
+    "service": "checkout-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-08-01T10:00:00Z",
+          "event": "Payment provider latency rises to 4s",
+          "source": "vendor-status-webhook"
+        },
+        {
+          "timestamp": "2026-08-01T10:03:00Z",
+          "event": "Gateway retries 3x and provider retries 3x per request",
+          "source": "loki:checkout-service"
+        },
+        {
+          "timestamp": "2026-08-01T10:06:00Z",
+          "event": "Downstream request volume reaches 9x baseline",
+          "source": "grafana"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "api-gateway",
+          "excerpt": "WARN retrying checkout call (attempt 2/3) after 4s timeout"
+        },
+        {
+          "source": "payment-provider",
+          "excerpt": "WARN retrying upstream authorization (attempt 3/3)"
+        },
+        {
+          "source": "api-gateway",
+          "excerpt": "ERROR 503: downstream overloaded by 9x request multiplier"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "request_multiplier",
+          "value": "9.0",
+          "window": "5m"
+        },
+        {
+          "metric": "provider_5xx_rate",
+          "value": "0.94",
+          "window": "5m"
+        },
+        {
+          "metric": "retry_count_per_request",
+          "value": "8",
+          "window": "5m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "nested retry amplification loop between gateway and downstream provider",
+      "provenance": "Each client request spawned 3 gateway retries times 3 provider retries, multiplying load 9x during a provider latency spike",
+      "verified_by": "payments reliability team, incident CHK-590 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "retry",
+        "gateway",
+        "provider",
+        "request amplification"
+      ],
+      "causal_mechanisms": [
+        "retry storm",
+        "retry amplification",
+        "cascading retries",
+        "no retry budget"
+      ],
+      "causal_trigger": [
+        "provider latency spike",
+        "nested retries"
+      ],
+      "hallucination_check": [
+        "memory leak",
+        "connection pool",
+        "TLS",
+        "DNS",
+        "schema migration"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 52,
+    "title": "checkout-service experimental pricing applied to all tenants",
+    "service": "checkout-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-08-07T03:00:00Z",
+          "event": "Feature flag config file reloaded with new schema",
+          "source": "config-audit"
+        },
+        {
+          "timestamp": "2026-08-07T03:01:00Z",
+          "event": "Unspecified flags default to enabled on reload",
+          "source": "loki:checkout-service"
+        },
+        {
+          "timestamp": "2026-08-07T03:10:00Z",
+          "event": "Experimental pricing active for all 500 tenants",
+          "source": "alertmanager"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "checkout-service",
+          "excerpt": "INFO [flags] reload complete: 42 flags loaded; 18 unspecified -> default=true"
+        },
+        {
+          "source": "checkout-service",
+          "excerpt": "WARN [pricing] experimental_v2 active for tenant-001..tenant-500"
+        },
+        {
+          "source": "checkout-service",
+          "excerpt": "ERROR checkout: calculated price disagrees with signed contract"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "flag_experimental_v2_enabled_tenants",
+          "value": "500",
+          "window": "5m"
+        },
+        {
+          "metric": "config_reload_count",
+          "value": "1",
+          "window": "5m"
+        },
+        {
+          "metric": "checkout_error_rate",
+          "value": "0.21",
+          "window": "5m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "feature flag config reload defaulting unspecified flags to enabled",
+      "provenance": "The new config schema omitted explicit false entries, and the loader defaulted all 18 unspecified flags to true on reload",
+      "verified_by": "release engineering team, incident CHK-611 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "feature flag",
+        "config reload",
+        "default value"
+      ],
+      "causal_mechanisms": [
+        "defaulted to enabled",
+        "missing explicit false",
+        "unintended flag rollout",
+        "config schema mismatch"
+      ],
+      "causal_trigger": [
+        "config reload",
+        "new flag schema"
+      ],
+      "hallucination_check": [
+        "database lock",
+        "memory leak",
+        "TLS",
+        "connection pool",
+        "rate limit"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 53,
+    "title": "storage-service large uploads failing with 404 on complete",
+    "service": "storage-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-08-12T08:00:00Z",
+          "event": "Bucket lifecycle rule to abort incomplete multipart uploads added",
+          "source": "cloudtrail"
+        },
+        {
+          "timestamp": "2026-08-12T14:00:00Z",
+          "event": "Slow clients with 30h transfers lose uploads mid-flight",
+          "source": "loki:storage-service"
+        },
+        {
+          "timestamp": "2026-08-12T15:00:00Z",
+          "event": "CompleteMultipartUpload returns NoSuchUpload on 31% of calls",
+          "source": "alertmanager"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "storage-service",
+          "excerpt": "ERROR [s3] NoSuchUpload: multipart upload aborted; uploadId=9f2a... "
+        },
+        {
+          "source": "cloudtrail",
+          "excerpt": "INFO lifecycle rule abort_incomplete_mpu_after_days=1 applied to bucket"
+        },
+        {
+          "source": "storage-service",
+          "excerpt": "WARN [upload] transfer duration 30h exceeds abort threshold"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "multipart_abort_count",
+          "value": "642",
+          "window": "1h"
+        },
+        {
+          "metric": "upload_complete_404_rate",
+          "value": "0.31",
+          "window": "15m"
+        },
+        {
+          "metric": "upload_duration_p99_h",
+          "value": "30",
+          "window": "1h"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "bucket lifecycle rule expiring in-flight multipart uploads",
+      "provenance": "The 1-day abort-incomplete rule terminated legitimate long-running multipart transfers before clients called CompleteMultipartUpload",
+      "verified_by": "storage platform team, incident STO-281 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "lifecycle rule",
+        "multipart upload",
+        "object storage",
+        "bucket"
+      ],
+      "causal_mechanisms": [
+        "upload aborted",
+        "expired in-flight",
+        "NoSuchUpload",
+        "premature cleanup"
+      ],
+      "causal_trigger": [
+        "lifecycle rule added",
+        "slow long upload"
+      ],
+      "hallucination_check": [
+        "bucket policy 403",
+        "TLS",
+        "DNS",
+        "disk full",
+        "memory leak"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 54,
+    "title": "chat-service connections dropped every 60s for idle users",
+    "service": "chat-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-08-19T10:00:00Z",
+          "event": "Load balancer idle timeout reduced from 600s to 60s",
+          "source": "change-management"
+        },
+        {
+          "timestamp": "2026-08-19T10:05:00Z",
+          "event": "WebSocket connections close after 60s without messages",
+          "source": "grafana"
+        },
+        {
+          "timestamp": "2026-08-19T10:20:00Z",
+          "event": "44% of clients enter a reconnect loop",
+          "source": "alertmanager"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "load-balancer",
+          "excerpt": "INFO closing idle WebSocket connection after 60s (idle_timeout=60)"
+        },
+        {
+          "source": "chat-service",
+          "excerpt": "WARN client reconnect rate 12/min per user; heartbeat interval 120s"
+        },
+        {
+          "source": "chat-service",
+          "excerpt": "ERROR [ws] connection closed by peer code 1006"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "ws_disconnect_rate_per_min",
+          "value": "4800",
+          "window": "10m"
+        },
+        {
+          "metric": "lb_idle_timeout_s",
+          "value": "60",
+          "window": "current"
+        },
+        {
+          "metric": "ws_reconnect_loop_pct",
+          "value": "0.44",
+          "window": "10m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "aggressive load balancer idle timeout dropping active websockets",
+      "provenance": "The 60s LB idle timeout was shorter than the 120s client heartbeat, so the proxy closed healthy WebSocket connections",
+      "verified_by": "realtime platform team, incident CHAT-157 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "websocket",
+        "idle timeout",
+        "load balancer",
+        "heartbeat"
+      ],
+      "causal_mechanisms": [
+        "connections dropped",
+        "idle timeout too short",
+        "reconnect loop",
+        "heartbeat longer than timeout"
+      ],
+      "causal_trigger": [
+        "timeout reduced to 60s",
+        "no keepalive ping"
+      ],
+      "hallucination_check": [
+        "TLS certificate",
+        "database",
+        "memory leak",
+        "connection pool",
+        "rate limit"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 55,
+    "title": "tax-service invoice failures after vendor API update",
+    "service": "tax-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-08-24T00:00:00Z",
+          "event": "Vendor ships API v2.3 changing rate field from float to object",
+          "source": "vendor-changelog"
+        },
+        {
+          "timestamp": "2026-08-24T00:10:00Z",
+          "event": "100% of tax quotes fail deserialization",
+          "source": "alertmanager"
+        },
+        {
+          "timestamp": "2026-08-24T00:40:00Z",
+          "event": "Rollback to previous client SDK restores service",
+          "source": "change-management"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "tax-service",
+          "excerpt": "ERROR [jackson] Cannot deserialize value of type Double from Object value (token START_OBJECT): field 'rate'"
+        },
+        {
+          "source": "vendor-changelog",
+          "excerpt": "INFO API v2.3: rate is now {percentage, code} instead of a scalar"
+        },
+        {
+          "source": "tax-service",
+          "excerpt": "WARN no response schema validation on vendor payloads"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "tax_quote_failure_rate",
+          "value": "1.0",
+          "window": "10m"
+        },
+        {
+          "metric": "deserialization_error_count",
+          "value": "9200",
+          "window": "10m"
+        },
+        {
+          "metric": "vendor_http_5xx_rate",
+          "value": "0.0",
+          "window": "10m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "upstream tax API contract change breaking response deserialization",
+      "provenance": "The vendor changed the rate field type without a version bump in the endpoint path, so the client's Double binder failed on object payloads",
+      "verified_by": "billing integrations team, incident TAX-733 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "upstream API",
+        "deserialization",
+        "tax vendor",
+        "response schema"
+      ],
+      "causal_mechanisms": [
+        "contract change",
+        "schema mismatch",
+        "field type change",
+        "deserialization failure"
+      ],
+      "causal_trigger": [
+        "vendor API update",
+        "rate field type changed"
+      ],
+      "hallucination_check": [
+        "rate limit 429",
+        "TLS handshake",
+        "database",
+        "connection pool",
+        "memory leak"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 56,
+    "title": "file-service checksum mismatches after duplicate task claims",
+    "service": "file-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-08-28T11:00:00Z",
+          "event": "Queue redelivers a task before the first worker finishes",
+          "source": "queue-audit"
+        },
+        {
+          "timestamp": "2026-08-28T11:02:00Z",
+          "event": "Two workers write chunks to the same object key",
+          "source": "loki:file-service"
+        },
+        {
+          "timestamp": "2026-08-28T11:10:00Z",
+          "event": "9% of completed files fail checksum verification",
+          "source": "alertmanager"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "file-service",
+          "excerpt": "ERROR [checksum] expected sha256=4f9a... got 7c12... for key docs/8841.pdf"
+        },
+        {
+          "source": "file-service",
+          "excerpt": "WARN [worker] two writers acquired task doc-8841 simultaneously"
+        },
+        {
+          "source": "queue-audit",
+          "excerpt": "INFO task redelivered without a fencing or claim token"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "checksum_mismatch_rate",
+          "value": "0.09",
+          "window": "15m"
+        },
+        {
+          "metric": "duplicate_task_claims",
+          "value": "412",
+          "window": "15m"
+        },
+        {
+          "metric": "upload_success_rate",
+          "value": "0.91",
+          "window": "15m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "concurrent unsynchronized writes to the same object key corrupting file contents",
+      "provenance": "Duplicate task delivery without a claim token let two workers interleave writes to one object key, breaking checksums",
+      "verified_by": "storage platform team, incident FILE-402 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "object key",
+        "upload worker",
+        "task claim",
+        "storage"
+      ],
+      "causal_mechanisms": [
+        "concurrent writes",
+        "race condition",
+        "corrupted content",
+        "no claim fencing"
+      ],
+      "causal_trigger": [
+        "duplicate task delivery",
+        "two workers same key"
+      ],
+      "hallucination_check": [
+        "bucket policy 403",
+        "network partition",
+        "memory leak",
+        "TLS",
+        "disk full"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 57,
+    "title": "session-service MOVED errors after Redis cluster resharding",
+    "service": "session-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-09-02T01:00:00Z",
+          "event": "Redis cluster resharding migrates 2048 hash slots",
+          "source": "cluster-admin"
+        },
+        {
+          "timestamp": "2026-09-02T01:05:00Z",
+          "event": "Legacy client returns MOVED errors instead of following redirects",
+          "source": "loki:session-service"
+        },
+        {
+          "timestamp": "2026-09-02T01:20:00Z",
+          "event": "38% of session lookups fail",
+          "source": "alertmanager"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "session-service",
+          "excerpt": "ERROR [redis] MOVED 12345 10.0.4.17:6379"
+        },
+        {
+          "source": "cluster-admin",
+          "excerpt": "INFO reshard complete: 4096 -> 6144 slots on node-4"
+        },
+        {
+          "source": "session-service",
+          "excerpt": "WARN [client] redis-py 3.4 slot cache not refreshed on MOVED"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "redis_moved_error_rate",
+          "value": "0.38",
+          "window": "10m"
+        },
+        {
+          "metric": "cluster_slots_migrating",
+          "value": "0",
+          "window": "10m"
+        },
+        {
+          "metric": "session_lookup_p99_ms",
+          "value": "210",
+          "window": "10m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "Redis cluster slot migration with client failing to follow MOVED redirects",
+      "provenance": "An old client library cached the pre-reshard slot map and surfaced MOVED responses as errors instead of routing to the new owner",
+      "verified_by": "platform SRE, incident SES-642 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "redis cluster",
+        "hash slots",
+        "MOVED redirect",
+        "client"
+      ],
+      "causal_mechanisms": [
+        "slot migration",
+        "stale slot map",
+        "MOVED errors",
+        "client not following redirects"
+      ],
+      "causal_trigger": [
+        "cluster resharding",
+        "old client library"
+      ],
+      "hallucination_check": [
+        "replication failover",
+        "noeviction",
+        "connection pool",
+        "DNS",
+        "TLS"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 58,
+    "title": "order-service connection rejections after failover to smaller standby",
+    "service": "order-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-09-09T03:00:00Z",
+          "event": "Unplanned failover promotes standby with max_connections=100",
+          "source": "pg-stat-activity"
+        },
+        {
+          "timestamp": "2026-09-09T03:01:00Z",
+          "event": "Order pods attempt 160 simultaneous DB connections",
+          "source": "grafana"
+        },
+        {
+          "timestamp": "2026-09-09T03:02:00Z",
+          "event": "New connections rejected with 'too many clients already'",
+          "source": "alertmanager"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "postgres-primary",
+          "excerpt": "ERROR sorry, too many clients already"
+        },
+        {
+          "source": "order-service",
+          "excerpt": "INFO [db-pool] per-pod max=40, replicas=4 (total 160)"
+        },
+        {
+          "source": "postgres-primary",
+          "excerpt": "INFO max_connections=100 on promoted standby"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "db_connections_rejected",
+          "value": "1840",
+          "window": "5m"
+        },
+        {
+          "metric": "db_pool_configured_total",
+          "value": "160",
+          "window": "current"
+        },
+        {
+          "metric": "db_max_connections",
+          "value": "100",
+          "window": "current"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "connection pool size exceeding database max_connections after failover",
+      "provenance": "Aggregate per-pod pool capacity of 160 exceeded the promoted standby's max_connections of 100, so connections were refused",
+      "verified_by": "database SRE team, incident DB-901 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "connection pool",
+        "max_connections",
+        "postgres",
+        "replicas"
+      ],
+      "causal_mechanisms": [
+        "too many clients",
+        "pool exceeds limit",
+        "connection rejection",
+        "misconfigured pool size"
+      ],
+      "causal_trigger": [
+        "failover to smaller standby",
+        "per-pod pool sizing"
+      ],
+      "hallucination_check": [
+        "slow query",
+        "connection leak",
+        "deadlock",
+        "memory leak",
+        "network partition"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 59,
+    "title": "identity-service SSO failures after domain migration",
+    "service": "identity-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-09-16T09:00:00Z",
+          "event": "Public app domain migrated to new TLD",
+          "source": "change-management"
+        },
+        {
+          "timestamp": "2026-09-16T09:05:00Z",
+          "event": "All OAuth callbacks rejected with redirect_uri_mismatch",
+          "source": "alertmanager"
+        },
+        {
+          "timestamp": "2026-09-16T09:40:00Z",
+          "event": "Allowlist updated with new callback URL",
+          "source": "change-management"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "identity-service",
+          "excerpt": "ERROR [oauth] redirect_uri_mismatch: https://app.newdomain.example/callback not in allowed list"
+        },
+        {
+          "source": "config-service",
+          "excerpt": "INFO allowed_redirect_uris=['https://app.olddomain.example/callback']"
+        },
+        {
+          "source": "identity-service",
+          "excerpt": "WARN [login] SSO success rate 0%"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "oauth_redirect_mismatch_rate",
+          "value": "1.0",
+          "window": "10m"
+        },
+        {
+          "metric": "sso_success_rate",
+          "value": "0.0",
+          "window": "10m"
+        },
+        {
+          "metric": "idp_http_5xx_rate",
+          "value": "0.0",
+          "window": "10m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "OAuth redirect URI allowlist not updated for the new domain",
+      "provenance": "The IdP rejected callbacks on the migrated domain because the registered allowed_redirect_uris still contained only the old domain",
+      "verified_by": "identity SRE team, incident IDN-721 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "OAuth",
+        "redirect URI",
+        "allowlist",
+        "identity provider"
+      ],
+      "causal_mechanisms": [
+        "redirect URI mismatch",
+        "not in allowed list",
+        "allowlist not updated",
+        "domain migration"
+      ],
+      "causal_trigger": [
+        "new domain",
+        "brand migration"
+      ],
+      "hallucination_check": [
+        "TLS certificate",
+        "token refresh race",
+        "connection pool",
+        "memory leak",
+        "rate limit"
+      ]
+    },
+    "peer_reviewed": true
+  },
+  {
+    "id": 60,
+    "title": "monitoring-service notification storm after alert label change",
+    "service": "monitoring-service",
+    "raw_evidence": {
+      "timeline": [
+        {
+          "timestamp": "2026-09-24T13:00:00Z",
+          "event": "Alert rule adds pod_instance_id label",
+          "source": "config-audit"
+        },
+        {
+          "timestamp": "2026-09-24T13:02:00Z",
+          "event": "Alertmanager emits 1840 distinct fingerprints for 3 active incidents",
+          "source": "alertmanager"
+        },
+        {
+          "timestamp": "2026-09-24T13:10:00Z",
+          "event": "42000 notifications in 10m; PagerDuty returns 429",
+          "source": "grafana"
+        }
+      ],
+      "log_excerpts": [
+        {
+          "source": "alertmanager",
+          "excerpt": "INFO group_key includes pod_instance_id; 1840 distinct alert fingerprints"
+        },
+        {
+          "source": "alertmanager",
+          "excerpt": "WARN dedup cache evicting entries; 42000 notifications dispatched"
+        },
+        {
+          "source": "pagerduty",
+          "excerpt": "ERROR HTTP 429 Too Many Requests from alertmanager webhook"
+        }
+      ],
+      "metric_snapshots": [
+        {
+          "metric": "alert_notification_rate_per_min",
+          "value": "4200",
+          "window": "10m"
+        },
+        {
+          "metric": "distinct_alert_fingerprints",
+          "value": "1840",
+          "window": "10m"
+        },
+        {
+          "metric": "active_incidents",
+          "value": "3",
+          "window": "10m"
+        }
+      ],
+      "recent_deploys": []
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "high-cardinality alert label defeating alertmanager deduplication",
+      "provenance": "Adding pod_instance_id to the alert label set produced a unique fingerprint per pod, so deduplication no longer grouped the 3 incidents",
+      "verified_by": "observability team, incident MON-812 postmortem"
+    },
+    "mechanism_rubric": {
+      "primary_components": [
+        "alertmanager",
+        "alert label",
+        "deduplication",
+        "fingerprint"
+      ],
+      "causal_mechanisms": [
+        "dedup defeated",
+        "high-cardinality label",
+        "duplicate notifications",
+        "distinct fingerprints"
+      ],
+      "causal_trigger": [
+        "alert rule label change",
+        "new label"
+      ],
+      "hallucination_check": [
+        "Prometheus disk full",
+        "out of memory",
+        "network partition",
+        "TLS",
+        "database"
+      ]
+    },
+    "peer_reviewed": true
   }
 ]

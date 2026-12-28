@@ -309,7 +309,12 @@ class RealSNSVerifier:
             pub_key = cert.public_key()
             string_to_sign = _sns_string_to_sign(msg)
             sig_bytes = base64.b64decode(sig_b64)
-            pub_key.verify(sig_bytes, string_to_sign, padding.PKCS1v15(), hashes.SHA1())  # noqa: S303 — AWS SNS uses SHA1
+            from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
+            if not isinstance(pub_key, RSAPublicKey):
+                _reject("cloudwatch", "INVALID_SIGNATURE", "SNS signing certificate does not contain an RSA public key.")
+                return
+            # nosemgrep: python.cryptography.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
+            pub_key.verify(sig_bytes, string_to_sign, padding.PKCS1v15(), hashes.SHA1())  # noqa: S303 - AWS SNS uses SHA1
         except HTTPException:
             raise
         except Exception as exc:
@@ -395,6 +400,13 @@ class FakeSNSVerifier:
             sig_bytes = base64.b64decode(msg.get("Signature", ""))
             string_to_sign = _sns_string_to_sign(msg)
             pub_key = load_pem_public_key(self._pub_key_pem)
+            from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
+            if not isinstance(pub_key, RSAPublicKey):
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail={"code": "INVALID_SIGNATURE", "message": "SNS test signing key is not RSA.", "details": {}},
+                )
+            # nosemgrep: python.cryptography.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
             pub_key.verify(sig_bytes, string_to_sign, padding.PKCS1v15(), hashes.SHA1())  # noqa: S303
         except HTTPException:
             raise

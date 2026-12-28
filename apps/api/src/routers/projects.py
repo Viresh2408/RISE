@@ -175,10 +175,13 @@ def _validate_repo_url(repo_url: str) -> str:
 
 
 def _validate_website_url(raw: str) -> str:
-    """Validate the live website/health endpoint (http/https only, absolute).
+    """Validate the live website/health endpoint (http/https, public host).
 
-    Stored as ``health_config.url`` and polled by the detection loop for 5xx.
+    Stored as ``health_config.url`` and polled by the detection loop.
+    Rejects embedded credentials and loopback/private/link-local/metadata
+    targets (SSRF guard matching ``repo_urls.parse_repo_url``).
     """
+    import ipaddress
     from urllib.parse import urlparse
 
     value = (raw or "").strip()
@@ -195,7 +198,70 @@ def _validate_website_url(raw: str) -> str:
                 "details": {},
             },
         )
+    if parsed.username is not None or parsed.password is not None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "WEBSITE_URL_CREDENTIALS_FORBIDDEN",
+                "message": "Credentials must not be embedded in the website URL.",
+                "details": {},
+            },
+        )
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "VALIDATION_ERROR",
+                "message": "Website URL has no host.",
+                "details": {},
+            },
+        )
+    if (
+        host in ("localhost", "metadata.google.internal")
+        or host.endswith(".localhost")
+        or host.endswith(".internal")
+    ):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "WEBSITE_URL_SSRF_BLOCKED",
+                "message": "Loopback/internal website hosts are not allowed.",
+                "details": {},
+            },
+        )
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+    if ip is not None and (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    ):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "WEBSITE_URL_SSRF_BLOCKED",
+                "message": "Private, loopback, or reserved IP website hosts are not allowed.",
+                "details": {},
+            },
+        )
     return value
+
+
+def _validate_health_config(cfg: dict[str, Any]) -> dict[str, Any]:
+    out = dict(cfg or {})
+    if "url" in out and out["url"] is not None:
+        raw_url = str(out["url"]).strip()
+        if raw_url:
+            out["url"] = _validate_website_url(raw_url)
+        else:
+            out.pop("url", None)
+    return out
 
 
 def _duplicate_repo_project(
@@ -384,6 +450,8 @@ async def patch_project(
                                         "message": f"Repository is already registered as '{dup.name}'.",
                                         "details": {"project_id": str(dup.id)}})
         data["repo_url"] = canonical_patch_url
+    if "health_config" in data and data["health_config"] is not None:
+        data["health_config"] = _validate_health_config(data["health_config"])
     for k in (
         "name",
         "description",
@@ -742,7 +810,10 @@ def _put_config(field: str, action: str):
     ):
         tenant_id = _parse_uuid(user.tenant_id)
         row = _load_project(db, project_id, tenant_id)
-        setattr(row, field, dict(req.config or {}))
+        cfg = dict(req.config or {})
+        if field == "health_config":
+            cfg = _validate_health_config(cfg)
+        setattr(row, field, cfg)
         db.flush()
         try:
             write_audit_event(
@@ -1114,34 +1185,49 @@ async def list_security_findings(
     user: UserContext = Depends(require_role("viewer")),
     db: Session = Depends(get_db),
 ):
-    from db.models import SecurityFinding
+    # Scan findings are persisted as RepoFinding rows by the repo scan runner;
+    # the legacy SecurityFinding table has no production writer, so reading it
+    # here permanently returned an empty (false-clean) list. Map the real
+    # rows onto the same DTO the dashboard consumes: package/vuln id come
+    # from the scanner evidence recorded at scan time, and runtime_impact is
+    # null unless a scanner actually recorded runtime evidence.
+    from db.models import RepoFinding
 
     tenant_id = _parse_uuid(user.tenant_id)
     row = _load_project(db, project_id, tenant_id)
     rows = (
         db.execute(
-            select(SecurityFinding)
+            select(RepoFinding)
             .where(
-                SecurityFinding.tenant_id == tenant_id,
-                SecurityFinding.project_id == row.id,
+                RepoFinding.tenant_id == tenant_id,
+                RepoFinding.project_id == row.id,
+                RepoFinding.status != "resolved",
             )
-            .order_by(SecurityFinding.created_at.desc())
+            .order_by(RepoFinding.last_seen_at.desc())
         )
         .scalars()
         .all()
     )
-    return build_response(
-        data=[
-            {
-                "id": str(f.id),
-                "severity": f.severity,
-                "package": f.package,
-                "cve": f.cve,
-                "runtime_impact": f.runtime_impact,
-            }
-            for f in rows
-        ]
-    )
+
+    def _to_dict(f: Any) -> dict[str, Any]:
+        evidence = f.evidence or {}
+        return {
+            "id": str(f.id),
+            "severity": f.severity,
+            "package": evidence.get("pkg") or evidence.get("package"),
+            "cve": evidence.get("vuln_id"),
+            "runtime_impact": evidence.get("runtime_impact"),
+            "title": f.title,
+            "description": f.description,
+            "category": f.category,
+            "rule_id": f.rule_id,
+            "file_path": f.file_path,
+            "line_start": f.line_start,
+            "status": f.status,
+            "incident_id": str(f.incident_id) if f.incident_id else None,
+        }
+
+    return build_response(data=[_to_dict(f) for f in rows])
 
 
 @router.get("/{project_id}/insights/narrative")
@@ -1755,12 +1841,16 @@ async def finalize_project(
 ):
     tenant_id = _parse_uuid(user.tenant_id)
     row = _load_project(db, project_id, tenant_id)
-    if not row.repo_url:
+    has_health_url = bool(
+        isinstance(row.health_config, dict)
+        and str(row.health_config.get("url") or "").strip()
+    )
+    if not row.repo_url and not has_health_url:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             detail={
                 "code": "REPO_NOT_CONNECTED",
-                "message": "Connect a repo before finalizing",
+                "message": "Connect a repo or configure a health URL before finalizing",
                 "details": {},
             },
         )

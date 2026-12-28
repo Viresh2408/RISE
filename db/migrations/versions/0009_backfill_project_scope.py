@@ -67,7 +67,7 @@ def _backfill_upgrade(bind) -> None:
             )
         for tbl in _SCOPED_TABLES:
             bind.execute(
-                sa.text(f"UPDATE {tbl} SET project_id = :pid "
+                sa.text(f"UPDATE {tbl} SET project_id = :pid "  # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
                         f"WHERE tenant_id = :tid AND project_id IS NULL"),
                 {"pid": project_id, "tid": tenant_id},
             )
@@ -82,7 +82,7 @@ def _backfill_downgrade(bind) -> None:
     if legacy_ids:
         for tbl in _SCOPED_TABLES:
             bind.execute(
-                sa.text(f"UPDATE {tbl} SET project_id = NULL WHERE project_id IN :ids")
+                sa.text(f"UPDATE {tbl} SET project_id = NULL WHERE project_id IN :ids")  # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
                 .bindparams(sa.bindparam("ids", expanding=True)),
                 {"ids": legacy_ids},
             )

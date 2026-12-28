@@ -31,7 +31,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from db.base import Base
-from db.models import Evidence, Incident, RemediationAction, RootCause, Tenant
+from db.models import Evidence, Incident, Project, RemediationAction, RootCause, Tenant
 from apps.api.src.deps.db import get_db
 from apps.api.src.deps.redis import get_redis_client
 
@@ -221,6 +221,153 @@ def test_grounded_diff_routed_and_target_resolved(monkeypatch):
     assert captured["validated_diff"] == _GROUNDED_DIFF
     data = resp.json()["data"]
     assert data["execution_status"] == "verified_success"
+
+
+def _seed_grounded_with_project():
+    """Grounded incident attached to a project with a connected repo."""
+    incident_id, action_id = uuid.uuid4(), uuid.uuid4()
+    with _Session() as db:
+        if db.get(Tenant, _TENANT) is None:
+            db.add(Tenant(id=_TENANT, name="grounded"))
+            db.flush()
+        project_id = uuid.uuid4()
+        db.add(Project(id=project_id, tenant_id=_TENANT, name="shop",
+                       environment="production", status="monitoring",
+                       repo_url="https://github.com/acme/shop",
+                       default_branch="develop"))
+        db.flush()
+        db.add(Incident(id=incident_id, tenant_id=_TENANT, project_id=project_id,
+                        title="pool exhausted", status="investigating", severity="SEV2"))
+        db.flush()
+        db.add(RemediationAction(
+            id=action_id, tenant_id=_TENANT, incident_id=incident_id,
+            action_type="code_fix_pr",
+            action_plan={
+                "action_type": "code_fix_pr",
+                "action_steps": [{"tool": "code_fix_pr",
+                                  "params": {"file": "apps/api/src/deps/redis.py",
+                                             "diff": _GROUNDED_DIFF}}],
+                "rollback_plan": [{"tool": "revert_pr", "params": {}}],
+                "plan_rationale": "grounded fix",
+            },
+            risk_tier="medium", status="pending_approval"))
+        db.commit()
+    return incident_id, action_id
+
+
+def test_grounded_approve_targets_connected_project_repo(monkeypatch):
+    """The canonical write AND its independent PR verification must target the
+    incident project's connected repo and default branch — not the
+    env-configured GITHUB_OWNER/GITHUB_REPO."""
+    captured = {}
+    verify_captured = {}
+
+    async def _capture_commit(*args, **kwargs):
+        captured.update(kwargs)
+        target_file = kwargs.get("target_file") or (args[2] if len(args) > 2 else None)
+        return {"success": True, "commit_sha": "abc1234def5678",
+                "commit_url": "https://github.com/acme/shop/commit/abc1234def5678",
+                "commit_message": "fix", "commit_timestamp": "2026-10-12T00:00:00+00:00",
+                "file": target_file, "file_modified": target_file,
+                "branch": "fix/x", "pr_url": "https://github.com/acme/shop/pull/7",
+                "pr_number": 7, "html_url": "https://github.com/acme/shop/pull/7",
+                "diff_source": "grounded"}
+
+    async def _capture_verify(*args, **kwargs):
+        verify_captured.update(kwargs)
+        return await _fake_verify_live(*args, **kwargs)
+
+    monkeypatch.setattr(
+        "apps.api.src.services.github_service.commit_remediation_to_github", _capture_commit)
+    monkeypatch.setattr(
+        "apps.agents.src.nodes.verification.verify_github_pr_live", _capture_verify)
+    monkeypatch.setattr(
+        "apps.agents.src.nodes.verification.call_structured",
+        AsyncMock(side_effect=Exception("no LLM")))
+
+    incident_id, action_id = _seed_grounded_with_project()
+    resp = client.post(
+        f"/api/v1/incidents/{incident_id}/actions/{action_id}/approve",
+        headers=_approver_headers(), json={"note": "approve grounded"})
+    assert resp.status_code == 200, resp.text
+    assert captured.get("repo_owner") == "acme"
+    assert captured.get("repo_name") == "shop"
+    assert captured.get("base_branch") == "develop"
+    assert verify_captured.get("owner") == "acme"
+    assert verify_captured.get("repo") == "shop"
+
+
+def test_invalid_project_repo_url_fails_closed(monkeypatch):
+    """If a project has an unparseable repo_url, approve must fail closed with
+    409 instead of silently targeting GITHUB_OWNER/GITHUB_REPO."""
+    called = {"n": 0}
+
+    async def _should_not_run(*a, **k):
+        called["n"] += 1
+        raise AssertionError("github write must not fall back to env repo")
+
+    monkeypatch.setattr(
+        "apps.api.src.services.github_service.commit_remediation_to_github", _should_not_run)
+
+    incident_id, action_id = uuid.uuid4(), uuid.uuid4()
+    with _Session() as db:
+        if db.get(Tenant, _TENANT) is None:
+            db.add(Tenant(id=_TENANT, name="grounded"))
+            db.flush()
+        project_id = uuid.uuid4()
+        db.add(Project(id=project_id, tenant_id=_TENANT, name="bad-repo",
+                       environment="production", status="monitoring",
+                       repo_url="ssh://not-github.example.com/org/repo.git"))
+        db.flush()
+        db.add(Incident(id=incident_id, tenant_id=_TENANT, project_id=project_id,
+                        title="bad repo url", status="investigating", severity="SEV2"))
+        db.flush()
+        db.add(RemediationAction(
+            id=action_id, tenant_id=_TENANT, incident_id=incident_id,
+            action_type="code_fix_pr",
+            action_plan={
+                "action_type": "code_fix_pr",
+                "action_steps": [{"tool": "code_fix_pr",
+                                  "params": {"file": "apps/api/src/deps/redis.py",
+                                             "diff": _GROUNDED_DIFF}}],
+                "rollback_plan": [{"tool": "revert_pr", "params": {}}],
+                "plan_rationale": "grounded fix",
+            },
+            risk_tier="medium", status="pending_approval"))
+        db.commit()
+
+    resp = client.post(
+        f"/api/v1/incidents/{incident_id}/actions/{action_id}/approve",
+        headers=_approver_headers(), json={"note": "approve"})
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["error"]["code"] == "INVALID_PROJECT_REPO_URL"
+    assert called["n"] == 0
+
+
+def test_verify_github_pr_live_parses_owner_repo_from_url():
+    """When owner/repo are omitted, verify_github_pr_live derives them from
+    a full GitHub PR URL rather than checking the env fallback repo."""
+    import asyncio
+    from apps.agents.src.nodes.verification import verify_github_pr_live
+
+    requested_urls = []
+
+    class _FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {"state": "open", "html_url": "https://github.com/acme/shop/pull/42", "title": "fix"}
+
+    class _FakeClient:
+        async def get(self, url, headers=None, params=None):
+            requested_urls.append(url)
+            return _FakeResp()
+
+    res = asyncio.run(
+        verify_github_pr_live("https://github.com/acme/shop/pull/42", client=_FakeClient())
+    )
+    assert res["verified"] is True
+    assert requested_urls == ["https://api.github.com/repos/acme/shop/pulls/42"]
 
 
 def test_no_resolvable_target_requires_manual_plan_with_no_pr(monkeypatch):

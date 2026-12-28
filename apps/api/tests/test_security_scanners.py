@@ -29,6 +29,7 @@ from db.base import Base
 from db.models import Project, RepoFinding, RepoScan, Tenant
 from apps.api.src.services.repo_scanner import (
     RawFinding,
+    fetch_repo_files,
     fingerprint_for,
     scan_local_files,
 )
@@ -351,6 +352,21 @@ def test_resolve_binary_env_override_first(monkeypatch):
     )
 
 
+def test_resolve_binary_finds_bare_name_on_linux(monkeypatch, tmp_path):
+    """collect.py passes "gitleaks.exe" etc.; on Linux the installed binary is
+    named "gitleaks", so resolution must also try the bare name — otherwise a
+    correctly installed scanner (e.g. in the Docker image) reads unavailable."""
+    monkeypatch.delenv("RISE_TEST_TOOL", raising=False)
+    fake = tmp_path / "gitleaks"
+    fake.write_text("")
+    monkeypatch.setattr(
+        runner_mod.shutil,
+        "which",
+        lambda name: str(fake) if name == "gitleaks" else None,
+    )
+    assert runner_mod.resolve_binary("RISE_TEST_TOOL", "gitleaks.exe") == str(fake)
+
+
 def test_run_command_times_out_and_reports_unavailable():
     res = run_command(
         [sys.executable, "-c", "import time; time.sleep(5)"], timeout_s=0.5
@@ -509,6 +525,105 @@ def test_execute_scan_persists_external_findings_and_status(_db, monkeypatch):
         assert rows[0].fingerprint == fingerprint_for(
             str(p_id), rows[0].rule_id, "requirements.txt"
         )
+
+
+def test_execute_scan_runs_scanners_off_event_loop_thread(_db, monkeypatch):
+    """Builtin + external scanner work must not run on the event-loop thread:
+    external subprocesses can block for minutes (per-scanner timeouts), which
+    would freeze the whole API. Both passes go through asyncio.to_thread."""
+    import threading
+
+    import apps.api.src.services.repo_scan_runner as _runner
+    import apps.api.src.services.repo_scanner as _scanner_mod
+
+    p_id, s_id = _seed_scan()
+    main_ident = threading.main_thread().ident
+    seen: dict[str, int] = {}
+
+    def _fake_collect(files):
+        seen["external"] = threading.get_ident()
+        return [], {"scanners": {}}
+
+    real_scan_local = _scanner_mod.scan_local_files
+
+    def _spy_scan_local(files):
+        seen["builtin"] = threading.get_ident()
+        return real_scan_local(files)
+
+    monkeypatch.setattr(_runner, "_collect_external", _fake_collect)
+    monkeypatch.setattr(_scanner_mod, "scan_local_files", _spy_scan_local)
+    result = asyncio.run(
+        execute_scan(s_id, files_override={"src/a.py": "x = 1\n"}, commit_override="a" * 40)
+    )
+    assert result["ok"] is True, result
+    assert seen["external"] != main_ident
+    assert seen["builtin"] != main_ident
+
+
+def test_fetch_rate_limit_classified_before_access_denied():
+    """403 + rate-limit evidence must classify as rate_limited, not
+    access_denied (the access-denied branch previously shadowed it)."""
+    import httpx as _httpx
+
+    def _handler(request):
+        return _httpx.Response(
+            403,
+            json={"message": "API rate limit exceeded"},
+            headers={"x-ratelimit-remaining": "0"},
+        )
+
+    client = _httpx.AsyncClient(transport=_httpx.MockTransport(_handler))
+    files, _sha, stats = asyncio.run(
+        fetch_repo_files("acme", "shop", "main", client=client)
+    )
+    assert files == {}
+    assert stats["error"] == "rate_limited"
+
+
+def test_fetch_blob_http_failure_counted_in_stats():
+    """A blob fetch HTTP failure means that file was NOT scanned — it is
+    counted separately from benign skips (oversize/non-UTF8/skip-dirs)."""
+    import httpx as _httpx
+
+    def _handler(request):
+        if "/git/blobs/" in str(request.url):
+            return _httpx.Response(500, json={"message": "boom"})
+        if "/git/ref/" in str(request.url):
+            return _httpx.Response(200, json={"object": {"sha": "a" * 40}})
+        return _httpx.Response(200, json={
+            "sha": "b" * 40,
+            "truncated": False,
+            "tree": [{"type": "blob", "path": "src/a.py", "sha": "c" * 40, "size": 10}],
+        })
+
+    client = _httpx.AsyncClient(transport=_httpx.MockTransport(_handler))
+    files, _sha, stats = asyncio.run(
+        fetch_repo_files("acme", "shop", "main", client=client)
+    )
+    assert files == {}
+    assert stats.get("blob_fetch_failures") == 1
+
+
+def test_finish_scan_truncated_fetch_marks_incomplete(_db, monkeypatch):
+    """A scan whose fetch was truncated (tree or caps) or lost blobs to HTTP
+    failures must finish 'incomplete', never a clean 'completed'."""
+    import apps.api.src.services.repo_scan_runner as _runner
+
+    p_id, s_id = _seed_scan()
+    monkeypatch.setattr(_runner, "_collect_external", lambda files: ([], {"scanners": {}}))
+    with _Session() as db:
+        scan = db.get(RepoScan, s_id)
+        project = db.get(Project, p_id)
+        scan_q = db.query(RepoScan).filter_by(id=s_id).first()
+        assert scan_q is not None and scan is not None and project is not None
+        result = _runner._finish_scan(
+            db, scan, project, "main", "d" * 40, {"src/a.py": "x = 1\n"}, [],
+            {"files_fetched": 1, "tree_truncated": True},
+            scanner_status={"scanners": {}},
+        )
+    assert result["ok"] is True
+    with _Session() as db:
+        assert db.get(RepoScan, s_id).status == "incomplete"
 
 
 def test_execute_scan_marks_status_incomplete_when_scanner_errors(_db, monkeypatch):

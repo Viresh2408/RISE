@@ -20,7 +20,7 @@ from schemas import (
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from db.models import Approval, Incident, RemediationAction, Service, User
+from db.models import Approval, Incident, Project, RemediationAction, Service, User
 from apps.agents.src.nodes.execution import run_execution_agent
 from mcp_client.hash import compute_action_plan_hash
 from mcp_client.lock import ResourceLockManager, ResourceLockedException
@@ -674,6 +674,41 @@ async def approve_action(
             GITHUB_REPO,
         )
 
+        # Target repository: the incident project's CONNECTED repo when one is
+        # registered — findings/remediation for a user-connected repo must PR
+        # against that repo (and its default branch), never the env-configured
+        # single-repo fallback, which only applies when no project repo exists.
+        target_repo_owner: Optional[str] = None
+        target_repo_name: Optional[str] = None
+        target_base_branch: Optional[str] = None
+        _project_id = getattr(inc, "project_id", None)
+        if _project_id:
+            _project_row = db.get(Project, _project_id)
+            if _project_row is not None and (_project_row.repo_url or "").strip():
+                try:
+                    from apps.api.src.services.repo_urls import parse_repo_url
+
+                    _parsed_repo = parse_repo_url(_project_row.repo_url)
+                    target_repo_owner = _parsed_repo.owner
+                    target_repo_name = _parsed_repo.repo
+                    target_base_branch = (_project_row.default_branch or "").strip() or None
+                except Exception as exc:
+                    logger.error(
+                        "approve_action: invalid project repo_url for %s: %s (failing closed)",
+                        _project_id, exc,
+                    )
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail={
+                            "code": "INVALID_PROJECT_REPO_URL",
+                            "message": (
+                                "Project has a configured repo_url that cannot be parsed; "
+                                "refusing to fall back to the default server repository."
+                            ),
+                            "details": {"project_id": str(_project_id)},
+                        },
+                    ) from exc
+
         # --- ADR-004 guardrail parity for the DIRECT GitHub write path ---
         # github_service is a direct, non-gateway integration, so the MCP gateway's
         # plan-hash re-verification and per-resource concurrency lock do NOT run for
@@ -722,7 +757,10 @@ async def approve_action(
         # remediation branch is per-incident (fix/remediation-{id}), so a branch-level
         # lock could never detect two remediations racing on the SAME file; file-level
         # is the correct granularity. Mirrors the gateway's ResourceLockManager usage.
-        resource_id = f"github:{GITHUB_OWNER}/{GITHUB_REPO}:{target_file}"
+        resource_id = (
+            f"github:{target_repo_owner or GITHUB_OWNER}/{target_repo_name or GITHUB_REPO}"
+            f":{target_file}"
+        )
         try:
             resource_lock_token = ResourceLockManager.acquire_lock(
                 resource_id=resource_id,
@@ -750,6 +788,9 @@ async def approve_action(
                 incident_title=inc_title,
                 target_file=target_file,
                 validated_diff=grounded_diff,
+                repo_owner=target_repo_owner,
+                repo_name=target_repo_name,
+                base_branch=target_base_branch,
             )
         finally:
             # The repo write is the critical section; verification below is a
@@ -858,6 +899,8 @@ async def approve_action(
             "execution_log": execution_log,
             "pr_url": pr_url,
             "pr_number": pr_number,
+            "repo_owner": target_repo_owner,
+            "repo_name": target_repo_name,
         }
         # WS-4b/c + T1: project-scoped incidents verify recovery from LIVE
         # telemetry with the settle window anchored on the durable lifecycle

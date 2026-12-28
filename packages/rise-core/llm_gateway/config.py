@@ -53,8 +53,8 @@ class ProviderConfig(BaseModel):
 
 
 # Sensible public model defaults used when building config from individual env vars.
-_DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"   # fast, free-tier Groq default
-_DEFAULT_GEMINI_MODEL = "gemini-2.0-flash"
+_DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
+_DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 _DEFAULT_OPENAI_MODEL = "gpt-4o"
 _DEFAULT_ANTHROPIC_MODEL = "claude-3-5-sonnet-latest"
 _DEFAULT_OLLAMA_MODEL = "llama3"

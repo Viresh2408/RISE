@@ -24,7 +24,7 @@ from db.models import (
     Incident,
     Project,
     ProjectInsight,
-    SecurityFinding,
+    RepoFinding,
 )
 
 from llm_gateway.exceptions import AllProvidersFailedError, StructuredOutputError
@@ -94,11 +94,13 @@ def build_insight_payload(
         .scalars()
         .all()
     )
+    # Real scan output lives in RepoFinding; SecurityFinding has no writer.
     findings = (
         db.execute(
-            select(SecurityFinding).where(
-                SecurityFinding.tenant_id == tenant_id,
-                SecurityFinding.project_id == project.id,
+            select(RepoFinding).where(
+                RepoFinding.tenant_id == tenant_id,
+                RepoFinding.project_id == project.id,
+                RepoFinding.status != "resolved",
             )
         )
         .scalars()

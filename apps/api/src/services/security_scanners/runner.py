@@ -44,17 +44,26 @@ class CommandResult:
 def resolve_binary(env_var: str, exe_name: str) -> str:
     """Resolve a scanner binary: env override → PATH → known local install dir.
 
-    Returns "" when the binary cannot be located (honest unavailability).
+    Callers pass Windows-style names ("gitleaks.exe"); on Linux the installed
+    binary carries no suffix, so the bare name is tried as well — PATH first,
+    then the known install dir. Returns "" when nothing is located (honest
+    unavailability).
     """
     override = (os.environ.get(env_var, "") or "").strip()
     if override:
         return override
-    which = shutil.which(exe_name)
-    if which:
-        return which
-    candidate = KNOWN_TOOL_DIR / exe_name
-    if candidate.is_file():
-        return str(candidate)
+    names = [exe_name]
+    bare = exe_name[:-4] if exe_name.lower().endswith(".exe") else ""
+    if bare and bare != exe_name:
+        names.append(bare)
+    for name in names:
+        which = shutil.which(name)
+        if which:
+            return which
+    for name in names:
+        candidate = KNOWN_TOOL_DIR / name
+        if candidate.is_file():
+            return str(candidate)
     return ""
 
 

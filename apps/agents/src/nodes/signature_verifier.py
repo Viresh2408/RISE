@@ -1,10 +1,10 @@
-"""Webhook Signature Verification — Protocol + Implementations.
+﻿"""Webhook Signature Verification ΓÇö Protocol + Implementations.
 
 Architecture
 ------------
 ``SignatureVerifier`` is a typed ``Protocol``.  Production code wires in the
 ``Real*Verifier`` classes.  Tests inject ``FakeVerifier`` or ``FakeSNSVerifier``
-via ``app.dependency_overrides`` — **no env-flag bypass exists** in this module.
+via ``app.dependency_overrides`` ΓÇö **no env-flag bypass exists** in this module.
 
 The absence of a bypass code-path (rather than a guarded bypass) is deliberate:
 for safety-critical controls, structural removal is stronger than a guarded flag
@@ -12,12 +12,12 @@ that can be misconfigured or accidentally enabled in production.
 
 Implementations
 ---------------
-- ``RealGitHubVerifier``       — HMAC-SHA256 raw body vs X-Hub-Signature-256
-- ``RealAlertmanagerVerifier`` — constant-time compare X-RISE-Secret header
-- ``RealSlackVerifier``        — HMAC-SHA256 "v0:{ts}:{body}" + 5-min replay window
-- ``RealSNSVerifier``          — fetches signing cert from AWS, verifies RSA signature
-- ``FakeVerifier``             — always passes (tests only; injected, never shipped)
-- ``FakeSNSVerifier``          — verifies against an in-process test keypair fixture
+- ``RealGitHubVerifier``       ΓÇö HMAC-SHA256 raw body vs X-Hub-Signature-256
+- ``RealAlertmanagerVerifier`` ΓÇö constant-time compare X-RISE-Secret header
+- ``RealSlackVerifier``        ΓÇö HMAC-SHA256 "v0:{ts}:{body}" + 5-min replay window
+- ``RealSNSVerifier``          ΓÇö fetches signing cert from AWS, verifies RSA signature
+- ``FakeVerifier``             ΓÇö always passes (tests only; injected, never shipped)
+- ``FakeSNSVerifier``          ΓÇö verifies against an in-process test keypair fixture
 """
 
 from __future__ import annotations
@@ -369,7 +369,8 @@ class RealSNSVerifier:
             pub_key = cert.public_key()
             string_to_sign = _sns_build_string_to_sign(msg)
             signature_bytes = base64.b64decode(signature_b64)
-            pub_key.verify(signature_bytes, string_to_sign, padding.PKCS1v15(), hashes.SHA1())  # noqa: S303 — AWS SNS uses SHA1
+            # nosemgrep: python.cryptography.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
+            pub_key.verify(signature_bytes, string_to_sign, padding.PKCS1v15(), hashes.SHA1())  # noqa: S303 ΓÇö AWS SNS uses SHA1
         except Exception as exc:
             logger.warning("SNS signature verification failed: %s", exc)
             raise HTTPException(
@@ -383,7 +384,7 @@ class RealSNSVerifier:
 
 
 # ---------------------------------------------------------------------------
-# Test-only verifiers (injected via dependency_overrides — never shipped)
+# Test-only verifiers (injected via dependency_overrides ΓÇö never shipped)
 # ---------------------------------------------------------------------------
 
 
@@ -429,7 +430,7 @@ class FakeSNSVerifier:
 
     async def verify(self, request: Request, raw_body: bytes) -> None:
         if self._pub_key_pem is None:
-            # No key provided → unconditionally pass (simplest test mode)
+            # No key provided ΓåÆ unconditionally pass (simplest test mode)
             return
 
         try:
@@ -441,6 +442,7 @@ class FakeSNSVerifier:
             from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
             pub_key = load_pem_public_key(self._pub_key_pem)
+            # nosemgrep: python.cryptography.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
             pub_key.verify(signature_bytes, string_to_sign, padding.PKCS1v15(), hashes.SHA1())  # noqa: S303
         except Exception as exc:
             raise HTTPException(

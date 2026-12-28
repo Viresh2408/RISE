@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Navbar } from '../../../components/navbar';
 import { apiClient, ApiError } from '../../../lib/api-client';
 import { useAuth } from '../../../lib/auth-context';
+import { clientUrlError } from '../../../lib/repo-url';
 
 type Phase = 'idle' | 'creating' | 'connecting' | 'finalizing' | 'done';
 
@@ -15,23 +16,8 @@ const PHASE_LABELS: Record<Exclude<Phase, 'idle' | 'done'>, string> = {
   finalizing: 'Finalizing monitoring…',
 };
 
-/** Mirror of the backend URL policy (apps/api/src/services/repo_urls.py):
- *  only github.com HTTPS URLs or owner/repo shorthands. The backend remains
- *  the source of truth — this is just an early, actionable hint. */
-function clientUrlError(raw: string): string | null {
-  const value = raw.trim();
-  if (!value) return 'Enter a repository URL.';
-  if (/^(git@|ssh:\/\/|git:\/\/|ftp:\/\/|file:\/\/)/i.test(value)) {
-    return 'SSH and other schemes are not supported. Use an https://github.com URL or owner/repo.';
-  }
-  const https = value.match(/^https:\/\/github\.com\/([^/\s]+)\/([^/\s]+?)(\.git)?\/?$/i);
-  if (https) return null;
-  if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value)) return null;
-  if (/^https?:\/\//i.test(value)) {
-    return 'Only github.com repositories are supported. Use an https://github.com URL or owner/repo.';
-  }
-  return 'Enter a github.com HTTPS URL (https://github.com/owner/repo) or an owner/repo shorthand.';
-}
+// clientUrlError lives in lib/repo-url.ts (shared with the project page's
+// connect/retry form).
 
 /** Suggest a project name from the repository segment, e.g. acme/shop → shop. */
 function deriveName(raw: string): string {
@@ -120,20 +106,23 @@ export default function NewProjectRepositoryFirst() {
     setFormError(null);
     setDuplicateProjectId(null);
 
-    let projectId: string | null = null;
+    let projectId: string | null = createdProjectId;
     try {
-      // 1. Project record.
-      setPhase('creating');
-      const trimmedDescription = description.trim();
-      const trimmedWebsite = websiteUrl.trim();
-      const project = await apiClient.createProject(token, {
-        name: trimmedName,
-        environment,
-        ...(trimmedDescription ? { description: trimmedDescription } : {}),
-        ...(trimmedWebsite ? { website_url: trimmedWebsite } : {}),
-      });
-      projectId = project.id;
-      setCreatedProjectId(projectId);
+      // 1. Project record (reuse an already-created project on retry so a
+      //    failed repo-connect never spawns duplicate orphan projects).
+      if (!projectId) {
+        setPhase('creating');
+        const trimmedDescription = description.trim();
+        const trimmedWebsite = websiteUrl.trim();
+        const project = await apiClient.createProject(token, {
+          name: trimmedName,
+          environment,
+          ...(trimmedDescription ? { description: trimmedDescription } : {}),
+          ...(trimmedWebsite ? { website_url: trimmedWebsite } : {}),
+        });
+        projectId = project.id;
+        setCreatedProjectId(projectId);
+      }
 
       // 2. Live access validation + registration + initial scan queue
       //    (single backend call; rejects duplicates with 409). Empty branch
@@ -264,8 +253,8 @@ export default function NewProjectRepositoryFirst() {
             </p>
           ) : (
             <p id="website-url-hint" className="mt-1 text-xs text-[#475569]">
-              The live endpoint RISE polls for 5xx while monitoring. Leave blank if the
-              project has no running site.
+              The live endpoint RISE polls for 4xx/5xx errors or downtime while monitoring.
+              Leave blank if the project has no running site.
             </p>
           )}
 
@@ -293,11 +282,13 @@ export default function NewProjectRepositoryFirst() {
               )}
               {createdProjectId && !duplicateProjectId && (
                 <p className="mt-2">
-                  The project record was created but the repository was not connected.{' '}
+                  The project record was created but the repository was not connected.
+                  Click &ldquo;Add &amp; Scan Repository&rdquo; again to retry connecting to the
+                  same project, or{' '}
                   <Link href={`/projects/${createdProjectId}`} className="font-medium underline">
-                    Open the project
+                    open the project
                   </Link>{' '}
-                  to retry or adjust settings.
+                  to adjust settings.
                 </p>
               )}
             </div>

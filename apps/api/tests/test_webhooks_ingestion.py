@@ -363,6 +363,27 @@ class TestMalformedPayloadToDLQ:
         assert data["queued_dlq"] is True
         redis_mock.xadd.assert_called()
 
+    def test_bad_signature_push_does_not_fan_out_to_repo_scans(self):
+        """Unauthenticated forged push must not queue repo scans: signature
+        verification runs BEFORE the repo-monitor fan-out side effect."""
+        app.dependency_overrides[get_github_verifier] = lambda: FakeFailVerifier()
+        payload = {
+            "repository": {"full_name": "acme/shop"},
+            "after": "d" * 40,
+            "ref": "refs/heads/main",
+        }
+        with patch(
+            "apps.api.src.services.repo_monitor.handle_push_event",
+            MagicMock(return_value={"queued": True}),
+        ) as fanout:
+            resp = client.post(
+                "/api/v1/webhooks/github",
+                content=json.dumps(payload).encode(),
+                headers={"content-type": "application/json"},
+            )
+        assert resp.status_code == 401
+        fanout.assert_not_called()
+
 
 # =============================================================================
 # [DoD-3] Two near-duplicate alerts within dedup window → one Incident created

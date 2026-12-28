@@ -9,6 +9,7 @@ import { CardSkeleton } from '../../../components/shared/CardSkeleton';
 import { useProject } from '../../../lib/use-project';
 import { useAuth } from '../../../lib/auth-context';
 import { apiClient, ApiError } from '../../../lib/api-client';
+import { clientUrlError } from '../../../lib/repo-url';
 import { Activity, AlertCircle, RefreshCw, Pause, Play, GitBranch } from 'lucide-react';
 
 const STATE_LABELS: Record<string, string> = {
@@ -27,17 +28,57 @@ function errorMessage(err: unknown, fallback: string) {
   return err instanceof ApiError || err instanceof Error ? err.message : fallback;
 }
 
+// External scanners that did not complete (unavailable/error/timeout) for a
+// scan, from stats.scanner_status recorded by the scan runner. Surfaced so a
+// builtin-only or partial scan never reads as a full clean scan. Scanners the
+// operator explicitly disabled report "skipped" and are not degradation.
+function degradedScanners(stats?: Record<string, any> | null): string[] {
+  const scanners = stats?.scanner_status?.scanners;
+  if (!scanners || typeof scanners !== 'object') return [];
+  return Object.entries(scanners)
+    .filter(([, e]: [string, any]) => e?.state && e.state !== 'ok' && e.state !== 'skipped')
+    .map(([name, e]: [string, any]) => `${name} (${e.state})`);
+}
+
 export default function ProjectDashboard() {
   const params = useParams<{ id: string }>();
   const id = params.id;
   const { session } = useAuth();
   const token = session?.token || '';
-  const { project, incidents, health, scans, findings, monitoring, loading, error, refresh } =
+  const { project, incidents, health, scans, findings, monitoring, loading, error, partialError, refresh } =
     useProject(id, token);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [sevFilter, setSevFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  // Connect/retry form (shown when no repo is connected — e.g. onboarding
+  // failed partway and left this project without a repository).
+  const [connectUrl, setConnectUrl] = useState('');
+  const [connectError, setConnectError] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
+
+  async function onConnectRepo(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (connecting) return;
+    const urlError = clientUrlError(connectUrl);
+    if (urlError) {
+      setConnectError(urlError);
+      return;
+    }
+    setConnectError(null);
+    setConnecting(true);
+    try {
+      // Empty branch = auto-discover the repo's actual default branch.
+      await apiClient.connectProjectRepo(token, id, connectUrl.trim(), '');
+      await apiClient.finalizeProject(token, id);
+      setConnectUrl('');
+      await refresh();
+    } catch (err) {
+      setConnectError(errorMessage(err, 'Could not connect repository.'));
+    } finally {
+      setConnecting(false);
+    }
+  }
 
   const sectionLinks = [
     { slug: 'incidents', label: `Incidents (${incidents.length})`, href: `/projects/${id}#incidents` },
@@ -133,6 +174,12 @@ export default function ProjectDashboard() {
                 </div>
               )}
 
+              {partialError && (
+                <div className="mt-4 rounded-lg border border-[#B45309] bg-white p-4 text-sm text-[#B45309]" role="alert">
+                  {partialError} Displayed sections may be incomplete.
+                </div>
+              )}
+
               {monitoring && (
                 <div className="mt-4 rounded-lg border border-[#CBD5E1] bg-white p-4 text-sm" role="status">
                   <span className="font-medium">{STATE_LABELS[monitoring.state] || monitoring.state}</span>
@@ -141,6 +188,7 @@ export default function ProjectDashboard() {
                       Last scan {monitoring.last_scan.status}
                       {monitoring.last_scan.commit_sha ? ` · ${monitoring.last_scan.commit_sha.slice(0, 8)}` : ''}
                       {typeof monitoring.last_scan.findings_count === 'number' ? ` · ${monitoring.last_scan.findings_count} findings` : ''}
+                      {degradedScanners(monitoring.last_scan.stats).length > 0 ? ` · scanners did not complete: ${degradedScanners(monitoring.last_scan.stats).join(', ')}` : ''}
                     </span>
                   )}
                   {monitoring.last_error && (
@@ -169,7 +217,34 @@ export default function ProjectDashboard() {
                       <span className="break-all">{project.repo_url} <span className="text-[#475569]">({project.default_branch})</span></span>
                     </p>
                   ) : (
-                    <p className="mt-2 text-sm text-[#475569]">No repo connected yet.</p>
+                    <div className="mt-2">
+                      <p className="text-sm text-[#475569]">
+                        No repo connected yet.{project.last_error ? ` Last attempt: ${project.last_error}` : ''}
+                      </p>
+                      <form onSubmit={onConnectRepo} className="mt-3 space-y-2">
+                        <label htmlFor="connect-repo-url" className="block text-xs font-medium text-[#475569]">
+                          Repository URL
+                        </label>
+                        <input
+                          id="connect-repo-url"
+                          type="text"
+                          value={connectUrl}
+                          onChange={(e) => { setConnectUrl(e.target.value); if (connectError) setConnectError(null); }}
+                          placeholder="https://github.com/owner/repo or owner/repo"
+                          className="w-full rounded-lg border border-[#CBD5E1] px-3 py-2 text-sm"
+                        />
+                        {connectError && (
+                          <p className="text-sm text-[#B42318]" role="alert">{connectError}</p>
+                        )}
+                        <button
+                          type="submit"
+                          disabled={connecting || !connectUrl.trim()}
+                          className="rounded-lg bg-[#155EEF] px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                        >
+                          {connecting ? 'Connecting…' : 'Connect repository & scan'}
+                        </button>
+                      </form>
+                    </div>
                   )}
                   {project.last_commit_sha && (
                     <p className="mt-1 font-mono text-xs text-[#475569]">HEAD {project.last_commit_sha.slice(0, 12)}</p>
@@ -253,6 +328,11 @@ export default function ProjectDashboard() {
                           {s.commit_sha ? <span className="font-mono text-xs text-[#475569]"> · {s.commit_sha.slice(0, 8)}</span> : null}
                           {typeof s.findings_count === 'number' ? ` · ${s.findings_count} findings (${s.new_findings_count} new)` : null}
                         </span>
+                        {degradedScanners(s.stats).length > 0 && (
+                          <span className="text-xs text-[#B45309]">
+                            Scanners did not complete: {degradedScanners(s.stats).join(', ')}
+                          </span>
+                        )}
                         {s.error && <span className="text-xs text-[#B42318]">{s.error}</span>}
                       </li>
                     ))}

@@ -174,7 +174,7 @@ def run(
     )
     from db.session import SessionLocal
 
-    url = redis_url or os.getenv("REDIS_URL", "redis://localhost:6379/0")
+    url = redis_url or os.getenv("REDIS_URL", "redis://localhost:6379/0") or "redis://localhost:6379/0"
     interval = (
         poll_interval_s
         if poll_interval_s is not None

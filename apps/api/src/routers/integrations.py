@@ -87,7 +87,10 @@ def _validate_identifier_ref(raw_ref: Optional[str]) -> Optional[str]:
 
 def _has_env_credentials(type_: str) -> bool:
     if type_ == "github":
-        return bool((os.getenv("GITHUB_TOKEN") or os.getenv("GITHUB_APP_ID") or "").strip())
+        # Only GITHUB_TOKEN is actually consumed by repo_scanner, github_service,
+        # and verification. Do not report connected for GITHUB_APP_ID alone until
+        # installation-token minting is implemented.
+        return bool((os.getenv("GITHUB_TOKEN") or "").strip())
     if type_ == "slack":
         return bool((os.getenv("SLACK_BOT_TOKEN") or os.getenv("SLACK_SIGNING_SECRET") or "").strip())
     if type_ == "cloudwatch":

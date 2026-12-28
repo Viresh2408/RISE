@@ -1,0 +1,332 @@
+# Time-boxed dependency CVE risk acceptance - see docs/reports/phase5-dependency-risk-acceptance.md
+# Named owner: Viresh2408 | Re-review required before expiry 2027-01-31.
+# Ignoring an ID also ignores its aliases (CVE<->GHSA<->PYSEC). New CRITICAL/HIGH findings are not covered.
+[[IgnoredVulns]]
+id = "GHSA-mc5p-3gj7-h877"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-22hg-r758-rrw9"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-27h8-gf7j-v5hc"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-29pf-2h5f-8g72"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-332p-7hrc-92wf"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-3936-cmfr-pm3m"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-3j72-p6qg-6xp7"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-587h-7wmj-h5pm"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-58r4-6rv3-gfh8"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-59g5-xgcq-4qw3"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-5gmw-xhrv-c9v3"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-5rvq-cxj2-64vf"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-5x8w-8jj5-q52h"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-5xm2-6676-qcp9"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-5xrq-8626-4rwp"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-65qm-jvmh-6pqg"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-6q48-6c7w-9gw2"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-78g4-xqwv-q3g8"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-7mwm-ghpf-9vrm"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-82w8-qh3p-5jfq"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-85c8-ppgw-ccpr"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-8988-9cw3-xx77"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-8g5g-8vmr-9782"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-8w9h-qcf8-jg86"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-9j54-fg26-wv3r"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-9v7f-9g4p-ffgj"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-9v9v-9qvf-h2hj"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-c6hw-5grf-ff96"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-cg8m-r9f2-5wm2"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-cp9v-662q-vvx9"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-f2g6-542v-9j58"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-f96h-pmfr-66vw"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-ffc3-869f-jxw9"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-fgcw-684q-jj6r"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-fvww-7h3r-vfhp"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-g4qv-2jxx-769h"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-g7cr-3p24-7wf7"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-g842-9rc4-69pw"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-gg2r-wvfm-q9rx"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-j4m9-6w36-pw47"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-jg86-v3jv-hrpm"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-jhr6-gm9c-rqjv"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-mrfp-p49p-3hf2"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-p4f5-76q4-ffq7"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-p4g4-x82p-q773"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-p4wg-p73j-c528"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-p9cj-vqc4-6qf6"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-pchr-8j38-3x4p"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-pp6c-gr5w-3c5g"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-pxh4-856f-4h89"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-q45j-58j2-45rg"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-r6x4-923q-g947"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-r77w-qph3-7vf8"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-v4x8-3wr5-3wq8"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-v9pv-5gc8-w2m6"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-vj8h-fx38-h3vc"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-vxq7-64xx-v4gw"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-w2cx-738m-mc7w"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-w889-685w-c8fh"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-wp53-j4wj-2cfg"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-wqp7-x3pw-xc5r"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-x24x-6cph-g679"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-x9r9-c232-4q39"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-xcvg-w56q-r89m"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-xrqw-3rrv-vx5w"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"
+
+[[IgnoredVulns]]
+id = "GHSA-xvh5-g6gv-559v"
+ignoreUntil = 2027-01-31
+reason = "Phase 5 accepted risk (docs/reports/phase5-dependency-risk-acceptance.md); owner: Viresh2408"

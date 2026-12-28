@@ -9,10 +9,15 @@
 #   is deliberately not used in CI.
 # - OSV and Trivy both gate at CRITICAL/HIGH to avoid double-noise; OSV adds
 #   alias resolution (CVE↔GHSA↔PYSEC↔RustSec) that Trivy alone can miss.
+# - Trivy's fs job scans vuln + misconfig only; committed-secret detection is
+#   owned exclusively by the full-history Gitleaks job (which honors
+#   .gitleaks.toml allowlists for .env and synthetic eval fixtures).
 # - Intentional vulnerability fixtures live under apps/api/tests/fixtures/
 #   security/** (synthetic, non-functional) and are excluded from every job
 #   below; gitleaks uses the repo-root .gitleaks.toml allowlist for the same
 #   paths plus two exact committed test strings.
+# - Time-boxed CVE waivers live in .trivyignore.yaml (loaded via trivy.yaml)
+#   and osv-scanner.toml; both expire 2027-01-31 and require re-review.
 
 name: Security Scan
 
@@ -69,6 +74,7 @@ jobs:
         with:
           scan-type: fs
           scan-ref: .
+          scanners: vuln,misconfig
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: '1'
@@ -115,15 +121,21 @@ jobs:
                       continue
                   eco = (pkg.get("package") or {}).get("ecosystem", "?")
                   for vuln in pkg.get("vulnerabilities", []):
-                      sev = ""
-                      for s in vuln.get("severity", []):
-                          if s.get("type") == "CVSS_V3":
-                              sev = s.get("score", "")
-                      try:
-                          base = float(str(sev).strip().split("(")[0])
-                      except ValueError:
-                          base = 0.0
-                      band = "CRITICAL" if base >= 9.0 else "HIGH" if base >= 7.0 else ""
+                      # OSV severity[].score is a CVSS vector (e.g. "CVSS:3.1/..."),
+                      # not a numeric base score; use database_specific.severity first.
+                      band = str(
+                          (vuln.get("database_specific") or {}).get("severity", "")
+                      ).upper()
+                      if band not in gate:
+                          sev = ""
+                          for s in vuln.get("severity", []):
+                              if s.get("type") == "CVSS_V3":
+                                  sev = str(s.get("score", ""))
+                          try:
+                              base = float(sev.strip().split("(")[0])
+                          except ValueError:
+                              base = 0.0
+                          band = "CRITICAL" if base >= 9.0 else "HIGH" if base >= 7.0 else ""
                       if band in gate:
                           failures.append(f"{band} {vuln.get('id')} {eco}/{pkg.get('package',{}).get('name')} ({src})")
           if failures:

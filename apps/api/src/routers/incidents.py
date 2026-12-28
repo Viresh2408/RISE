@@ -622,7 +622,10 @@ async def get_incident(
     )
     # If root_cause_data already has a DB-backed confidence, defer to it
     if root_cause_data and root_cause_data.get("confidence") is not None:
-        decision_confidence = root_cause_data["confidence"]
+        try:
+            decision_confidence = float(root_cause_data["confidence"])
+        except (TypeError, ValueError):
+            pass
 
     recorded_plan = None
     if action_rows and action_rows[0].action_plan:

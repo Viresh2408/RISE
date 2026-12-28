@@ -16,9 +16,19 @@ interface Finding {
   package: string | null;
   cve: string | null;
   runtime_impact: string | null;
+  title: string | null;
+  file_path: string | null;
+  line_start: number | null;
+  category: string | null;
+  status: string | null;
 }
 
+// Scanners persist SEV1 (highest) .. SEV4; keep named severities for compat.
 const SEVERITY_STYLES: Record<string, string> = {
+  sev1: 'bg-[#FEE4E2] text-[#B42318]',
+  sev2: 'bg-[#FEE4E2] text-[#B42318]',
+  sev3: 'bg-[#FEF3C7] text-[#B45309]',
+  sev4: 'bg-[#E8F0FE] text-[#0369A1]',
   critical: 'bg-[#FEE4E2] text-[#B42318]',
   high: 'bg-[#FEE4E2] text-[#B42318]',
   medium: 'bg-[#FEF3C7] text-[#B45309]',
@@ -78,13 +88,23 @@ export default function ProjectSecurity() {
               <li key={finding.id} className="rounded-lg border border-[#CBD5E1] bg-white p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-medium">
-                    {finding.cve || 'Unidentified advisory'}
+                    {finding.title || finding.cve || 'Unidentified advisory'}
                     {finding.package ? <span className="ml-2 font-mono text-xs text-[#475569]">{finding.package}</span> : null}
                   </span>
                   <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${SEVERITY_STYLES[finding.severity?.toLowerCase()] || 'bg-[#E8F0FE] text-[#155EEF]'}`}>
                     {finding.severity}
                   </span>
                 </div>
+                {finding.file_path ? (
+                  <p className="mt-1 font-mono text-xs text-[#475569]">
+                    {finding.file_path}{finding.line_start ? `:${finding.line_start}` : ''}
+                  </p>
+                ) : null}
+                {finding.status === 'pending_verification' ? (
+                  <p className="mt-1 text-xs text-[#B45309]">
+                    No longer detected in the latest scan — awaiting verification before resolution.
+                  </p>
+                ) : null}
                 <p className="mt-1 text-xs text-[#475569]">
                   {finding.runtime_impact
                     ? `Runtime impact: ${finding.runtime_impact}`

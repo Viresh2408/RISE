@@ -1,0 +1,774 @@
+{
+  "run_id": "9f19bf88",
+  "label": "PILOT -- NOT RELEASE ELIGIBLE",
+  "pilot_n": 20,
+  "release_gate_n": 50,
+  "release_gate_accuracy_pct": 80.0,
+  "peer_reviewed_count": 0,
+  "release_eligible": false,
+  "release_gate_reasons": [
+    "n=20 < release gate n>=50",
+    "only 0/20 scenarios human peer-reviewed (machine-authored != peer-reviewed)"
+  ],
+  "live": true,
+  "provider": "gemini",
+  "model": "gemini-2.5-flash",
+  "temperature": 0.0,
+  "llm_judge_enabled": false,
+  "git_sha": "1af956f",
+  "dataset_hash": "92570fe08ac4b24d",
+  "timestamp_utc": "2026-12-22T17:11:21.326001+00:00",
+  "total": 20,
+  "passed": 16,
+  "failed": 4,
+  "errored": 0,
+  "total_retries": 0,
+  "rate_limited_scenarios": 0,
+  "concurrency": 1,
+  "min_interval_s": 3.0,
+  "max_retries": 5,
+  "mechanism_accuracy_pct": 80.0,
+  "mechanism_accuracy_ci_low": 58.4,
+  "mechanism_accuracy_ci_high": 91.93,
+  "hallucination_rate_pct": 0.0,
+  "mean_evidence_grounding": 0.9827,
+  "total_input_tokens": 58262,
+  "total_output_tokens": 17771,
+  "total_cost_usd": 0.0,
+  "summary": "Live RCA benchmark (pilot, n=20): 80.0% (95% CI 58.4-91.9%) -- PILOT -- NOT RELEASE ELIGIBLE, target n>=50",
+  "scores": [
+    {
+      "scenario_id": 1,
+      "title": "payment-service high error rate -- 503s spiking to 45%",
+      "cause_summary": "The deployment of version v2.4.1 introduced an unindexed or slow query ('SELECT * FROM transactions WHERE status='pending'') which holds database connections longer, resulting in connection pool exhaustion and a subsequent 5xx error rate spike.",
+      "ground_truth": "database connection pool exhausted",
+      "components_matched": [
+        "connection pool",
+        "database"
+      ],
+      "mechanisms_matched": [
+        "exhaustion"
+      ],
+      "trigger_matched": true,
+      "hallucination_detected": false,
+      "hallucination_detail": "",
+      "mechanism_match": true,
+      "confidence_reported": 0.95,
+      "latency_ms": 18655,
+      "evidence_grounding_score": 1.0,
+      "grounding_detail": "5 cited, 0 weakly grounded",
+      "input_tokens": 2420,
+      "output_tokens": 703,
+      "cost_usd": 0.0,
+      "llm_calls": 3,
+      "prompt_hashes": [
+        "06d52a0656697649",
+        "06d52a0656697649",
+        "3e7d15b32f0b7f7e"
+      ],
+      "llm_judge_verdict": null,
+      "llm_judge_confidence": null,
+      "llm_judge_citations": [],
+      "llm_judge_citations_grounded": null,
+      "retry_count": 0,
+      "rate_limited": false,
+      "error": null
+    },
+    {
+      "scenario_id": 2,
+      "title": "payment-service memory leak causing OOM restarts",
+      "cause_summary": "Memory leak caused by an event emitter listener memory leak introduced in the v2.3.0 deploy, specifically via the billing audit middleware registering unremoved per-request event hooks.",
+      "ground_truth": "listener leak / memory leak in billing middleware",
+      "components_matched": [
+        "listener"
+      ],
+      "mechanisms_matched": [
+        "leak"
+      ],
+      "trigger_matched": true,
+      "hallucination_detected": false,
+      "hallucination_detail": "",
+      "mechanism_match": true,
+      "confidence_reported": 0.95,
+      "latency_ms": 5016,
+      "evidence_grounding_score": 1.0,
+      "grounding_detail": "5 cited, 0 weakly grounded",
+      "input_tokens": 2315,
+      "output_tokens": 686,
+      "cost_usd": 0.0,
+      "llm_calls": 2,
+      "prompt_hashes": [
+        "c084222abb995eba",
+        "3345e9d7198f52bd"
+      ],
+      "llm_judge_verdict": null,
+      "llm_judge_confidence": null,
+      "llm_judge_citations": [],
+      "llm_judge_citations_grounded": null,
+      "retry_count": 0,
+      "rate_limited": false,
+      "error": null
+    },
+    {
+      "scenario_id": 3,
+      "title": "auth-service JWT validation latency spike",
+      "cause_summary": "Simultaneous expiration of JWKS cache keys led to a cache stampede, causing a massive spike in concurrent goroutines fetching remote keys and temporarily spiking P99 authentication latency.",
+      "ground_truth": "JWKS cache expiration thundering herd",
+      "components_matched": [
+        "JWKS",
+        "cache"
+      ],
+      "mechanisms_matched": [
+        "stampede",
+        "simultaneous expiration"
+      ],
+      "trigger_matched": true,
+      "hallucination_detected": false,
+      "hallucination_detail": "",
+      "mechanism_match": true,
+      "confidence_reported": 0.95,
+      "latency_ms": 81719,
+      "evidence_grounding_score": 1.0,
+      "grounding_detail": "7 cited, 0 weakly grounded",
+      "input_tokens": 4232,
+      "output_tokens": 1384,
+      "cost_usd": 0.0,
+      "llm_calls": 7,
+      "prompt_hashes": [
+        "34a73ccd2fcb7c22",
+        "34a73ccd2fcb7c22",
+        "34a73ccd2fcb7c22",
+        "34a73ccd2fcb7c22",
+        "34a73ccd2fcb7c22",
+        "0ba3e89444581745",
+        "9f6774d6e66536af"
+      ],
+      "llm_judge_verdict": null,
+      "llm_judge_confidence": null,
+      "llm_judge_citations": [],
+      "llm_judge_citations_grounded": null,
+      "retry_count": 0,
+      "rate_limited": false,
+      "error": null
+    },
+    {
+      "scenario_id": 4,
+      "title": "auth-service complete outage -- misconfigured TLS cert",
+      "cause_summary": "The automated certificate rotation job issued a certificate with incorrect Subject Alternative Names (SANs) omitting the internal domain name, leading to TLS handshake failures.",
+      "ground_truth": "missing SAN in rotated TLS certificate",
+      "components_matched": [
+        "certificate",
+        "SAN"
+      ],
+      "mechanisms_matched": [
+        "incorrect"
+      ],
+      "trigger_matched": true,
+      "hallucination_detected": false,
+      "hallucination_detail": "",
+      "mechanism_match": true,
+      "confidence_reported": 0.95,
+      "latency_ms": 12639,
+      "evidence_grounding_score": 0.9791666666666666,
+      "grounding_detail": "4 cited, 0 weakly grounded",
+      "input_tokens": 2501,
+      "output_tokens": 828,
+      "cost_usd": 0.0,
+      "llm_calls": 2,
+      "prompt_hashes": [
+        "02154e8830d323b3",
+        "b3870a2b4b59a942"
+      ],
+      "llm_judge_verdict": null,
+      "llm_judge_confidence": null,
+      "llm_judge_citations": [],
+      "llm_judge_citations_grounded": null,
+      "retry_count": 0,
+      "rate_limited": false,
+      "error": null
+    },
+    {
+      "scenario_id": 5,
+      "title": "notification-service queue backlog -- emails delayed 2h",
+      "cause_summary": "The Helm chart upgrade deployed at 08:00:00Z misconfigured the email worker pool size, setting active workers to 1 instead of the expected 8, causing a severe processing bottleneck and exponential email queue depth growth.",
+      "ground_truth": "notification worker count misconfiguration",
+      "components_matched": [
+        "worker",
+        "worker count"
+      ],
+      "mechanisms_matched": [
+        "misconfigured"
+      ],
+      "trigger_matched": true,
+      "hallucination_detected": false,
+      "hallucination_detail": "",
+      "mechanism_match": true,
+      "confidence_reported": 0.95,
+      "latency_ms": 25219,
+      "evidence_grounding_score": 1.0,
+      "grounding_detail": "4 cited, 0 weakly grounded",
+      "input_tokens": 3385,
+      "output_tokens": 1088,
+      "cost_usd": 0.0,
+      "llm_calls": 3,
+      "prompt_hashes": [
+        "69eace41b4895f91",
+        "cf71e3a4189f3ded",
+        "b21eb723ec0d7d51"
+      ],
+      "llm_judge_verdict": null,
+      "llm_judge_confidence": null,
+      "llm_judge_citations": [],
+      "llm_judge_citations_grounded": null,
+      "retry_count": 0,
+      "rate_limited": false,
+      "error": null
+    },
+    {
+      "scenario_id": 6,
+      "title": "notification-service Slack webhook rate limit exceeded",
+      "cause_summary": "The notification service triggered a massive alert storm, sending 2300 webhook POST requests to Slack within 10 minutes, which exhausted the Slack API rate limit (HTTP 429). Because the notification service lacked a retry backoff configuration, it dropped 1847 messages.",
+      "ground_truth": "Slack API rate limiting under alert storm",
+      "components_matched": [
+        "Slack",
+        "webhook",
+        "rate limit"
+      ],
+      "mechanisms_matched": [
+        "429"
+      ],
+      "trigger_matched": true,
+      "hallucination_detected": false,
+      "hallucination_detail": "",
+      "mechanism_match": true,
+      "confidence_reported": 0.95,
+      "latency_ms": 11452,
+      "evidence_grounding_score": 1.0,
+      "grounding_detail": "3 cited, 0 weakly grounded",
+      "input_tokens": 2159,
+      "output_tokens": 552,
+      "cost_usd": 0.0,
+      "llm_calls": 2,
+      "prompt_hashes": [
+        "9ddbe49a2f98c310",
+        "62fd276f15da8b33"
+      ],
+      "llm_judge_verdict": null,
+      "llm_judge_confidence": null,
+      "llm_judge_citations": [],
+      "llm_judge_citations_grounded": null,
+      "retry_count": 0,
+      "rate_limited": false,
+      "error": null
+    },
+    {
+      "scenario_id": 7,
+      "title": "api-gateway 502 cascade -- upstream connection refused",
+      "cause_summary": "The recent deployment of payment-service v2.5.0 introduced a misconfiguration in the readiness probe path (configured as /health instead of the actual endpoint /healthz), causing all pods to fail readiness checks, resulting in zero ready pods and 100% 502 errors at the api-gateway due to connection refusals.",
+      "ground_truth": "readiness probe configuration mismatch",
+      "components_matched": [
+        "readiness probe",
+        "probe"
+      ],
+      "mechanisms_matched": [],
+      "trigger_matched": true,
+      "hallucination_detected": false,
+      "hallucination_detail": "",
+      "mechanism_match": false,
+      "confidence_reported": 0.99,
+      "latency_ms": 22422,
+      "evidence_grounding_score": 0.9,
+      "grounding_detail": "5 cited, 0 weakly grounded",
+      "input_tokens": 4186,
+      "output_tokens": 1362,
+      "cost_usd": 0.0,
+      "llm_calls": 3,
+      "prompt_hashes": [
+        "20f8ad8c96d37161",
+        "0169c60a86bde676",
+        "c6ae727561824433"
+      ],
+      "llm_judge_verdict": null,
+      "llm_judge_confidence": null,
+      "llm_judge_citations": [],
+      "llm_judge_citations_grounded": null,
+      "retry_count": 0,
+      "rate_limited": false,
+      "error": null
+    },
+    {
+      "scenario_id": 8,
+      "title": "api-gateway TLS 1.0 deprecation breaking legacy clients",
+      "cause_summary": "Enterprise B2B clients are experiencing complete API failures because the recent security change to disable TLS 1.0/1.1 on the API gateway rejected their legacy client systems (Java 7 JRE and .NET Framework 4.5) which only support TLS 1.0.",
+      "ground_truth": "TLS 1.0 deprecation breaking legacy clients",
+      "components_matched": [
+        "TLS",
+        "TLS 1.0"
+      ],
+      "mechanisms_matched": [
+        "disabled"
+      ],
+      "trigger_matched": true,
+      "hallucination_detected": false,
+      "hallucination_detail": "",
+      "mechanism_match": true,
+      "confidence_reported": 0.98,
+      "latency_ms": 15625,
+      "evidence_grounding_score": 0.9,
+      "grounding_detail": "4 cited, 0 weakly grounded",
+      "input_tokens": 2439,
+      "output_tokens": 701,
+      "cost_usd": 0.0,
+      "llm_calls": 3,
+      "prompt_hashes": [
+        "58eb9dd90a7cd009",
+        "23b02b09d47e47bd",
+        "23b02b09d47e47bd"
+      ],
+      "llm_judge_verdict": null,
+      "llm_judge_confidence": null,
+      "llm_judge_citations": [],
+      "llm_judge_citations_grounded": null,
+      "retry_count": 0,
+      "rate_limited": false,
+      "error": null
+    },
+    {
+      "scenario_id": 9,
+      "title": "payment-service duplicate charge bug after retry storm",
+      "cause_summary": "Idempotency keys are expiring prematurely due to an excessively short Redis TTL (60 seconds) combined with upstream payment processor latency (2-8s) and subsequent retry storms, leading to duplicate charges.",
+      "ground_truth": "idempotency key expiry too short",
+      "components_matched": [
+        "idempotency key",
+        "idempotency"
+      ],
+      "mechanisms_matched": [
+        "TTL"
+      ],
+      "trigger_matched": true,
+      "hallucination_detected": false,
+      "hallucination_detail": "",
+      "mechanism_match": true,
+      "confidence_reported": 0.95,
+      "latency_ms": 9797,
+      "evidence_grounding_score": 1.0,
+      "grounding_detail": "4 cited, 0 weakly grounded",
+      "input_tokens": 2411,
+      "output_tokens": 783,
+      "cost_usd": 0.0,
+      "llm_calls": 3,
+      "prompt_hashes": [
+        "fd54403de5581317",
+        "fd54403de5581317",
+        "485b0764802aca7f"
+      ],
+      "llm_judge_verdict": null,
+      "llm_judge_confidence": null,
+      "llm_judge_citations": [],
+      "llm_judge_citations_grounded": null,
+      "retry_count": 0,
+      "rate_limited": false,
+      "error": null
+    },
+    {
+      "scenario_id": 10,
+      "title": "auth-service token refresh race condition causing logout loops",
+      "cause_summary": "Mobile app v4.2.0 introduced parallel API requests that trigger concurrent token refresh calls for the same session, violating single-use token rotation policies and causing 401 errors and forced logouts.",
+      "ground_truth": "token refresh race condition causing invalidation",
+      "components_matched": [
+        "token refresh"
+      ],
+      "mechanisms_matched": [
+        "concurrent"
+      ],
+      "trigger_matched": true,
+      "hallucination_detected": false,
+      "hallucination_detail": "",
+      "mechanism_match": true,
+      "confidence_reported": 0.95,
+      "latency_ms": 28547,
+      "evidence_grounding_score": 1.0,
+      "grounding_detail": "4 cited, 0 weakly grounded",
+      "input_tokens": 5519,
+      "output_tokens": 1423,
+      "cost_usd": 0.0,
+      "llm_calls": 4,
+      "prompt_hashes": [
+        "502984a2e676a7f5",
+        "ee74eb146e56c98a",
+        "ee74eb146e56c98a",
+        "088ea3ef74bd8a82"
+      ],
+      "llm_judge_verdict": null,
+      "llm_judge_confidence": null,
+      "llm_judge_citations": [],
+      "llm_judge_citations_grounded": null,
+      "retry_count": 0,
+      "rate_limited": false,
+      "error": null
+    },
+    {
+      "scenario_id": 11,
+      "title": "search-service latency spike -- single pod CPU pegged",
+      "cause_summary": "Catastrophic backtracking caused by a regular expression vulnerability in the newly enabled 'advanced filter' search feature, leading to high CPU usage on a single thread and pod.",
+      "ground_truth": "regex denial of service in the user query parser",
+      "components_matched": [
+        "regex"
+      ],
+      "mechanisms_matched": [
+        "backtracking"
+      ],
+      "trigger_matched": false,
+      "hallucination_detected": false,
+      "hallucination_detail": "",
+      "mechanism_match": true,
+      "confidence_reported": 0.98,
+      "latency_ms": 19922,
+      "evidence_grounding_score": 0.9583333333333334,
+      "grounding_detail": "4 cited, 0 weakly grounded",
+      "input_tokens": 4313,
+      "output_tokens": 1436,
+      "cost_usd": 0.0,
+      "llm_calls": 3,
+      "prompt_hashes": [
+        "08620407556ba2b9",
+        "313795d22f5f88f6",
+        "e9bcc158b950540b"
+      ],
+      "llm_judge_verdict": null,
+      "llm_judge_confidence": null,
+      "llm_judge_citations": [],
+      "llm_judge_citations_grounded": null,
+      "retry_count": 0,
+      "rate_limited": false,
+      "error": null
+    },
+    {
+      "scenario_id": 12,
+      "title": "inventory-service order failures during flash sale",
+      "cause_summary": "Database deadlocks occurring due to multi-SKU cart reservations being processed in arbitrary order during high concurrent traffic from the flash sale, exacerbated by a recent PR that batches multi-SKU reservations into single transactions without deterministic row-locking order.",
+      "ground_truth": "inconsistent row lock acquisition order in the multi-SKU reservation transaction",
+      "components_matched": [
+        "postgres",
+        "row",
+        "transaction",
+        "locking order"
+      ],
+      "mechanisms_matched": [
+        "deadlock",
+        "circular wait",
+        "locking order"
+      ],
+      "trigger_matched": false,
+      "hallucination_detected": false,
+      "hallucination_detail": "",
+      "mechanism_match": true,
+      "confidence_reported": 0.92,
+      "latency_ms": 10061,
+      "evidence_grounding_score": 1.0,
+      "grounding_detail": "4 cited, 0 weakly grounded",
+      "input_tokens": 2700,
+      "output_tokens": 903,
+      "cost_usd": 0.0,
+      "llm_calls": 2,
+      "prompt_hashes": [
+        "094bee85d8880bf4",
+        "99b69291d23a1abd"
+      ],
+      "llm_judge_verdict": null,
+      "llm_judge_confidence": null,
+      "llm_judge_citations": [],
+      "llm_judge_citations_grounded": null,
+      "retry_count": 0,
+      "rate_limited": false,
+      "error": null
+    },
+    {
+      "scenario_id": 13,
+      "title": "billing-service checkout latency and thread starvation",
+      "cause_summary": "Payment provider (Stripe) latency spike is causing synchronous HTTP calls from billing-service to block all available worker threads, leading to request queue saturation and severely degraded checkout p95 latency.",
+      "ground_truth": "unbounded blocking on a slow payment-provider dependency with no circuit breaker or fallback",
+      "components_matched": [
+        "payment provider"
+      ],
+      "mechanisms_matched": [],
+      "trigger_matched": true,
+      "hallucination_detected": false,
+      "hallucination_detail": "",
+      "mechanism_match": false,
+      "confidence_reported": 0.95,
+      "latency_ms": 21952,
+      "evidence_grounding_score": 1.0,
+      "grounding_detail": "3 cited, 0 weakly grounded",
+      "input_tokens": 2402,
+      "output_tokens": 704,
+      "cost_usd": 0.0,
+      "llm_calls": 4,
+      "prompt_hashes": [
+        "04ef545fa43b425f",
+        "04ef545fa43b425f",
+        "04ef545fa43b425f",
+        "7fb656e93c22a17d"
+      ],
+      "llm_judge_verdict": null,
+      "llm_judge_confidence": null,
+      "llm_judge_citations": [],
+      "llm_judge_citations_grounded": null,
+      "retry_count": 0,
+      "rate_limited": false,
+      "error": null
+    },
+    {
+      "scenario_id": 14,
+      "title": "order-service event processing stalled",
+      "cause_summary": "The checkout-service deployed a new schema version (orders.v3, schema id 0x91) at 07:02 UTC, but the order-service consumer only supports schema orders.v2, causing deserialization failures and an infinite retry loop on offset 88123 without committing offsets.",
+      "ground_truth": "a poison-pill message the consumer cannot deserialize, trapping it in an infinite non-committing retry loop",
+      "components_matched": [
+        "offset"
+      ],
+      "mechanisms_matched": [
+        "deserialization failure",
+        "retry loop"
+      ],
+      "trigger_matched": false,
+      "hallucination_detected": false,
+      "hallucination_detail": "",
+      "mechanism_match": true,
+      "confidence_reported": 0.98,
+      "latency_ms": 5625,
+      "evidence_grounding_score": 1.0,
+      "grounding_detail": "3 cited, 0 weakly grounded",
+      "input_tokens": 2724,
+      "output_tokens": 865,
+      "cost_usd": 0.0,
+      "llm_calls": 2,
+      "prompt_hashes": [
+        "99a937d09a7d3de6",
+        "811c9bac19d402c4"
+      ],
+      "llm_judge_verdict": null,
+      "llm_judge_confidence": null,
+      "llm_judge_citations": [],
+      "llm_judge_citations_grounded": null,
+      "retry_count": 0,
+      "rate_limited": false,
+      "error": null
+    },
+    {
+      "scenario_id": 15,
+      "title": "recommendation-service cache writes failing at peak",
+      "cause_summary": "Redis cache has reached its maximum memory limit with a 'noeviction' policy, causing SET operations to fail with OOM errors. This leads to a collapsed cache hit ratio, increased cache write rejections, and forces the recommendation service to fall back to expensive synchronous recomputations, raising latency from 45ms to 900ms.",
+      "ground_truth": "the Redis instance is configured to reject writes instead of evicting keys once memory is full",
+      "components_matched": [
+        "redis",
+        "cache"
+      ],
+      "mechanisms_matched": [
+        "noeviction"
+      ],
+      "trigger_matched": false,
+      "hallucination_detected": false,
+      "hallucination_detail": "",
+      "mechanism_match": true,
+      "confidence_reported": 0.95,
+      "latency_ms": 5516,
+      "evidence_grounding_score": 1.0,
+      "grounding_detail": "4 cited, 0 weakly grounded",
+      "input_tokens": 2354,
+      "output_tokens": 729,
+      "cost_usd": 0.0,
+      "llm_calls": 2,
+      "prompt_hashes": [
+        "abe949e24f5c3859",
+        "32e1b55a56b5c4bd"
+      ],
+      "llm_judge_verdict": null,
+      "llm_judge_confidence": null,
+      "llm_judge_citations": [],
+      "llm_judge_citations_grounded": null,
+      "retry_count": 0,
+      "rate_limited": false,
+      "error": null
+    },
+    {
+      "scenario_id": 16,
+      "title": "user-service intermittent internal lookup failures",
+      "cause_summary": "CoreDNS replica eviction due to node MemoryPressure led to DNS resolution timeouts and intermittent connection errors in the user-service.",
+      "ground_truth": "cluster DNS pods were evicted under node memory pressure, causing intermittent name-resolution timeouts",
+      "components_matched": [
+        "coredns"
+      ],
+      "mechanisms_matched": [
+        "resolution failure"
+      ],
+      "trigger_matched": false,
+      "hallucination_detected": false,
+      "hallucination_detail": "",
+      "mechanism_match": true,
+      "confidence_reported": 0.95,
+      "latency_ms": 14405,
+      "evidence_grounding_score": 1.0,
+      "grounding_detail": "4 cited, 0 weakly grounded",
+      "input_tokens": 2435,
+      "output_tokens": 740,
+      "cost_usd": 0.0,
+      "llm_calls": 2,
+      "prompt_hashes": [
+        "f84c3a8cfb3a2165",
+        "8ba5833aa4f6501f"
+      ],
+      "llm_judge_verdict": null,
+      "llm_judge_confidence": null,
+      "llm_judge_citations": [],
+      "llm_judge_citations_grounded": null,
+      "retry_count": 0,
+      "rate_limited": false,
+      "error": null
+    },
+    {
+      "scenario_id": 17,
+      "title": "metrics-service ingestion stopped accepting samples",
+      "cause_summary": "Prometheus storage exhaustion caused by a new high-cardinality label rollout, leading to a full write-ahead log and failed sample appends.",
+      "ground_truth": "the Prometheus data volume filled up because retention did not bound on-disk size against a cardinality surge",
+      "components_matched": [
+        "prometheus",
+        "tsdb"
+      ],
+      "mechanisms_matched": [],
+      "trigger_matched": false,
+      "hallucination_detected": false,
+      "hallucination_detail": "",
+      "mechanism_match": false,
+      "confidence_reported": 0.98,
+      "latency_ms": 8813,
+      "evidence_grounding_score": 1.0,
+      "grounding_detail": "4 cited, 0 weakly grounded",
+      "input_tokens": 2286,
+      "output_tokens": 636,
+      "cost_usd": 0.0,
+      "llm_calls": 2,
+      "prompt_hashes": [
+        "c9934f9461d5aae5",
+        "e1dc1ecc422f10c3"
+      ],
+      "llm_judge_verdict": null,
+      "llm_judge_confidence": null,
+      "llm_judge_citations": [],
+      "llm_judge_citations_grounded": null,
+      "retry_count": 0,
+      "rate_limited": false,
+      "error": null
+    },
+    {
+      "scenario_id": 18,
+      "title": "content-service serving stale pages after publish",
+      "cause_summary": "A security change applied to the production storage bucket at 11:00:00Z removed necessary permissions for the CloudFront Origin Access Control (OAC), resulting in 403 AccessDenied errors on all origin fetches and preventing cache revalidation.",
+      "ground_truth": "a tightened storage-bucket permission stopped the CDN from reading the origin, so purges could not revalidate and stale content persisted",
+      "components_matched": [
+        "cloudfront",
+        "origin access"
+      ],
+      "mechanisms_matched": [
+        "403"
+      ],
+      "trigger_matched": false,
+      "hallucination_detected": false,
+      "hallucination_detail": "",
+      "mechanism_match": true,
+      "confidence_reported": 0.98,
+      "latency_ms": 32500,
+      "evidence_grounding_score": 1.0,
+      "grounding_detail": "3 cited, 0 weakly grounded",
+      "input_tokens": 2568,
+      "output_tokens": 757,
+      "cost_usd": 0.0,
+      "llm_calls": 5,
+      "prompt_hashes": [
+        "0c11f5ee3f44f60b",
+        "0c11f5ee3f44f60b",
+        "0c11f5ee3f44f60b",
+        "0c11f5ee3f44f60b",
+        "7965e9c80fa1a05d"
+      ],
+      "llm_judge_verdict": null,
+      "llm_judge_confidence": null,
+      "llm_judge_citations": [],
+      "llm_judge_citations_grounded": null,
+      "retry_count": 0,
+      "rate_limited": false,
+      "error": null
+    },
+    {
+      "scenario_id": 19,
+      "title": "ingress rejecting file uploads",
+      "cause_summary": "The nginx ingress controller is rejecting file uploads larger than 1MB because the client_max_body_size defaults to 1MB when no explicit proxy-body-size annotation is configured, resulting in 413 Request Entity Too Large errors for the newly introduced 3MB document-upload feature.",
+      "ground_truth": "the ingress proxy body-size limit is smaller than the files users upload, so large requests are rejected before reaching the backend",
+      "components_matched": [
+        "nginx ingress",
+        "client_max_body_size"
+      ],
+      "mechanisms_matched": [
+        "413"
+      ],
+      "trigger_matched": false,
+      "hallucination_detected": false,
+      "hallucination_detail": "",
+      "mechanism_match": true,
+      "confidence_reported": 0.95,
+      "latency_ms": 22233,
+      "evidence_grounding_score": 0.9375,
+      "grounding_detail": "4 cited, 0 weakly grounded",
+      "input_tokens": 2344,
+      "output_tokens": 733,
+      "cost_usd": 0.0,
+      "llm_calls": 3,
+      "prompt_hashes": [
+        "babaf08760d214e4",
+        "babaf08760d214e4",
+        "f7691cc021d87d4d"
+      ],
+      "llm_judge_verdict": null,
+      "llm_judge_confidence": null,
+      "llm_judge_citations": [],
+      "llm_judge_citations_grounded": null,
+      "retry_count": 0,
+      "rate_limited": false,
+      "error": null
+    },
+    {
+      "scenario_id": 20,
+      "title": "analytics-service query timeouts during business hours",
+      "cause_summary": "An ALTER TABLE statement executed during peak reporting load acquired or waited for an AccessExclusiveLock on the events_fact table, blocking all subsequent read queries and causing high p99 latency.",
+      "ground_truth": "a schema migration took a table-wide exclusive lock during peak traffic, blocking all reads on the reporting table",
+      "components_matched": [
+        "schema migration",
+        "alter table",
+        "events_fact"
+      ],
+      "mechanisms_matched": [],
+      "trigger_matched": false,
+      "hallucination_detected": false,
+      "hallucination_detail": "",
+      "mechanism_match": false,
+      "confidence_reported": 0.98,
+      "latency_ms": 8452,
+      "evidence_grounding_score": 0.9791666666666666,
+      "grounding_detail": "4 cited, 0 weakly grounded",
+      "input_tokens": 2569,
+      "output_tokens": 758,
+      "cost_usd": 0.0,
+      "llm_calls": 2,
+      "prompt_hashes": [
+        "867e1cbd53ba762f",
+        "a642cf943b484d9e"
+      ],
+      "llm_judge_verdict": null,
+      "llm_judge_confidence": null,
+      "llm_judge_citations": [],
+      "llm_judge_citations_grounded": null,
+      "retry_count": 0,
+      "rate_limited": false,
+      "error": null
+    }
+  ]
+}

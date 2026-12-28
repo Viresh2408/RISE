@@ -183,6 +183,7 @@ def fetch_prometheus_metrics(
 def fetch_github_deploys(
     resource_id: str,
     *,
+    repo: Optional[str] = None,
     github_url: Optional[str] = None,
     github_token: Optional[str] = None,
     timeout_s: Optional[float] = None,
@@ -209,7 +210,7 @@ def fetch_github_deploys(
     # Never fabricate a repo slug from the incident resource_id (e.g. "org/shop"
     # 404s). GITHUB_REPO must be explicitly configured; otherwise report the
     # source as honestly missing instead of querying a non-existent repo.
-    repo = (os.getenv("GITHUB_REPO") or "").strip()
+    repo = (repo or os.getenv("GITHUB_REPO") or "").strip()
     if not repo or repo.startswith("your_") or repo in {"owner/repo-name", "org/shop"} or repo.startswith("org/"):
         logger.warning(
             "GitHub source skipped: GITHUB_REPO not configured "
@@ -357,9 +358,14 @@ async def run_context_builder_agent(
     if prom_missing:
         missing_sources.append("prometheus")
 
-    # 3. Fetch GitHub deploys
+    # 3. Fetch GitHub deploys (prefer the incident project's connected repo)
     _gh_fn = github_fetcher or fetch_github_deploys
-    retrieved_deploys, gh_missing = _gh_fn(resource_id)
+    _repo_owner = (state.get("repo_owner") or "").strip()
+    _repo_name = (state.get("repo_name") or "").strip()
+    if github_fetcher is None and _repo_owner and _repo_name:
+        retrieved_deploys, gh_missing = _gh_fn(resource_id, repo=f"{_repo_owner}/{_repo_name}")
+    else:
+        retrieved_deploys, gh_missing = _gh_fn(resource_id)
     if gh_missing:
         missing_sources.append("github")
 

@@ -101,6 +101,9 @@ async def commit_remediation_to_github(
     target_file: str,
     branch: Optional[str] = None,
     validated_diff: Optional[str] = None,
+    repo_owner: Optional[str] = None,
+    repo_name: Optional[str] = None,
+    base_branch: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Creates a remediation branch, commits the code fix, and automatically opens a Pull Request on GitHub.
 
@@ -111,9 +114,16 @@ async def commit_remediation_to_github(
         committed bytes MUST equal that validated result — never a templated patch.
       - A missing ``validated_diff`` is a manual-plan outcome. The canonical
         remediation writer never falls back to a templated patch.
+
+    Target repository: explicit ``repo_owner``/``repo_name``/``base_branch``
+    (the incident project's connected repo, resolved by the caller) win over
+    the legacy env-configured single-repo fallback
+    (``GITHUB_OWNER``/``GITHUB_REPO``/``main``), which only applies when the
+    caller supplied no project repo.
     """
-    owner = os.getenv("GITHUB_OWNER", GITHUB_OWNER)
-    repo = os.getenv("GITHUB_REPO", GITHUB_REPO)
+    owner = (repo_owner or "").strip() or os.getenv("GITHUB_OWNER", GITHUB_OWNER)
+    repo = (repo_name or "").strip() or os.getenv("GITHUB_REPO", GITHUB_REPO)
+    base = (base_branch or "").strip() or DEFAULT_BRANCH
 
     now_utc = datetime.now(timezone.utc)
     timestamp_iso = now_utc.isoformat()
@@ -188,7 +198,7 @@ async def commit_remediation_to_github(
 
     async with httpx.AsyncClient(timeout=20.0) as client:
         # 1. Fetch main branch ref SHA to branch off
-        main_ref_url = f"https://api.github.com/repos/{owner}/{repo}/git/ref/heads/{DEFAULT_BRANCH}"
+        main_ref_url = f"https://api.github.com/repos/{owner}/{repo}/git/ref/heads/{base}"
         try:
             main_ref_res = await client.get(main_ref_url, headers=headers)
         except Exception as exc:
@@ -210,7 +220,7 @@ async def commit_remediation_to_github(
             return {
                 "success": False,
                 "error_code": f"GITHUB_HTTP_{main_ref_res.status_code}",
-                "error": f"Failed to fetch {DEFAULT_BRANCH} branch ref from GitHub: {main_ref_res.text}",
+                "error": f"Failed to fetch {base} branch ref from GitHub: {main_ref_res.text}",
                 "commit_sha": None,
                 "commit_url": None,
                 "branch": branch_name,
@@ -225,7 +235,7 @@ async def commit_remediation_to_github(
             return {
                 "success": False,
                 "error_code": "MISSING_BASE_SHA",
-                "error": f"GitHub response did not contain a valid SHA for {DEFAULT_BRANCH}",
+                "error": f"GitHub response did not contain a valid SHA for {base}",
                 "commit_sha": None,
                 "commit_url": None,
                 "branch": branch_name,
@@ -249,7 +259,7 @@ async def commit_remediation_to_github(
         contents_url = f"https://api.github.com/repos/{owner}/{repo}/contents/{clean_file_path}"
         get_res = await client.get(contents_url, headers=headers, params={"ref": branch_name})
         if get_res.status_code != 200:
-            get_res = await client.get(contents_url, headers=headers, params={"ref": DEFAULT_BRANCH})
+            get_res = await client.get(contents_url, headers=headers, params={"ref": base})
 
         if get_res.status_code != 200:
             return {
@@ -381,7 +391,7 @@ async def commit_remediation_to_github(
         pr_payload = {
             "title": f"fix(remediation): {incident_title}",
             "head": branch_name,
-            "base": DEFAULT_BRANCH,
+            "base": base,
             "body": pr_body,
         }
         try:

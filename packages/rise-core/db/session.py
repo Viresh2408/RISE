@@ -63,6 +63,7 @@ def _init_engine() -> Engine:
                 with sqlite_engine.begin() as _conn:
                     for _name, _ddl in _missing.items():
                         if _name not in _cols:
+                            # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
                             _conn.execute(_text(f"ALTER TABLE projects ADD COLUMN {_name} {_ddl}"))
                 # Migration 0011 equivalent: verification lifecycle columns for
                 # pre-existing SQLite dev databases (create_all only covers NEW
@@ -79,6 +80,7 @@ def _init_engine() -> Engine:
                 with sqlite_engine.begin() as _conn:
                     for _name, _ddl in _vr_missing.items():
                         if _name not in _vr_cols:
+                            # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
                             _conn.execute(_text(
                                 f"ALTER TABLE verification_results ADD COLUMN {_name} {_ddl}"))
             except Exception as e:

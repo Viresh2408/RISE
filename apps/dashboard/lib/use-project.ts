@@ -27,27 +27,45 @@ export function useProject(projectId: string, token: string) {
   const [monitoring, setMonitoring] = useState<MonitoringStatusDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [partialError, setPartialError] = useState<string | null>(null);
   const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const refresh = useCallback(async () => {
     if (!projectId) return;
     setLoading(true);
     setError(null);
+    setPartialError(null);
     try {
-      const [p, inc, h, s, f, m] = await Promise.all([
+      const [p, inc, h, sRes, fRes, mRes] = await Promise.all([
         apiClient.getProject(token, projectId),
         apiClient.listIncidents(token, { projectId }),
         apiClient.getProjectHealth(token, projectId),
-        apiClient.listRepoScans(token, projectId).catch(() => [] as RepoScanDTO[]),
-        apiClient.listRepoFindings(token, projectId).catch(() => [] as RepoFindingDTO[]),
-        apiClient.getMonitoringStatus(token, projectId).catch(() => null),
+        apiClient.listRepoScans(token, projectId).then(
+          (val) => ({ ok: true as const, val }),
+          (err) => ({ ok: false as const, err }),
+        ),
+        apiClient.listRepoFindings(token, projectId).then(
+          (val) => ({ ok: true as const, val }),
+          (err) => ({ ok: false as const, err }),
+        ),
+        apiClient.getMonitoringStatus(token, projectId).then(
+          (val) => ({ ok: true as const, val }),
+          (err) => ({ ok: false as const, err }),
+        ),
       ]);
       setProject(p);
       setIncidents(Array.isArray(inc) ? inc : []);
       setHealth(h?.snapshot ?? null);
-      setScans(Array.isArray(s) ? s : []);
-      setFindings(Array.isArray(f) ? f : []);
-      setMonitoring(m);
+      const failures: string[] = [];
+      if (sRes.ok) setScans(Array.isArray(sRes.val) ? sRes.val : []);
+      else { setScans([]); failures.push('scans'); }
+      if (fRes.ok) setFindings(Array.isArray(fRes.val) ? fRes.val : []);
+      else { setFindings([]); failures.push('findings'); }
+      if (mRes.ok) setMonitoring(mRes.val);
+      else { setMonitoring(null); failures.push('monitoring status'); }
+      if (failures.length > 0) {
+        setPartialError(`Failed to load ${failures.join(', ')}.`);
+      }
     } catch (err) {
       setProject(null);
       setIncidents([]);
@@ -55,6 +73,7 @@ export function useProject(projectId: string, token: string) {
       setScans([]);
       setFindings([]);
       setMonitoring(null);
+      setPartialError(null);
       setError(err instanceof Error ? err.message : 'Could not load project.');
     } finally {
       setLoading(false);
@@ -100,5 +119,5 @@ export function useProject(projectId: string, token: string) {
     void refresh();
   }, [refresh]);
 
-  return { project, incidents, health, scans, findings, monitoring, loading, error, refresh };
+  return { project, incidents, health, scans, findings, monitoring, loading, error, partialError, refresh };
 }

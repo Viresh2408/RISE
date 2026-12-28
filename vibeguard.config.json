@@ -1,0 +1,25 @@
+{
+  "enabled": true,
+  "debug": false,
+  "placeholder_prefix": "__VG_",
+  "session": {
+    "ttl": "1h",
+    "max_mappings": 100000
+  },
+  "patterns": {
+    "keywords": [
+      { "value": "__RISE_LOCAL_SECRET_PLACEHOLDER__", "category": "OTHER" }
+    ],
+    "regex": [
+      { "pattern": "sk-[A-Za-z0-9]{40,}", "category": "API_KEY" },
+      { "pattern": "sk-ant-[A-Za-z0-9_-]{40,}", "category": "API_KEY" },
+      { "pattern": "(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}", "category": "GITHUB_TOKEN" },
+      { "pattern": "AKIA[0-9A-Z]{16}", "category": "AWS_ACCESS_KEY" },
+      { "pattern": "xox[bpars]-[A-Za-z0-9-]{10,}", "category": "SLACK_TOKEN" },
+      { "pattern": "-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----", "category": "PRIVATE_KEY" },
+      { "pattern": "postgres(ql)?://[^\\s'\"]*:[^\\s'\"]*@[^\\s'\"]+", "category": "DATABASE_URL" }
+    ],
+    "builtin": ["email"],
+    "exclude": ["example.com", "localhost", "127.0.0.1", "0.0.0.0"]
+  }
+}

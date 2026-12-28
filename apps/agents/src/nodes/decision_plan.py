@@ -48,7 +48,17 @@ async def run_decision_plan_agent(
     file_contents: Dict[str, Optional[Any]] = {}
 
     try:
-        file_contents = _fetcher(root_cause=root_cause)
+        _repo_owner = (state.get("repo_owner") or "").strip()
+        _repo_name = (state.get("repo_name") or "").strip()
+        if file_fetcher is None and _repo_owner and _repo_name:
+            _ref = (state.get("base_branch") or "").strip() or "main"
+            file_contents = _fetcher(
+                root_cause=root_cause,
+                repo=f"{_repo_owner}/{_repo_name}",
+                ref=_ref,
+            )
+        else:
+            file_contents = _fetcher(root_cause=root_cause)
     except Exception as exc:
         logger.warning(
             "run_decision_plan_agent: file fetcher raised unexpectedly: %s — "

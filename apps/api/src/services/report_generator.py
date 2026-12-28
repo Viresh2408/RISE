@@ -113,7 +113,7 @@ def build_incident_report_data(
         )
     ).scalars().first()
 
-    blast_radius_services = []
+    blast_radius_services: list[str] = []
     estimated_users = 0
     business_notes = ""
     risk_score = 0

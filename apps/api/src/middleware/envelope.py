@@ -44,22 +44,23 @@ def build_response(data: Any = None, meta: Optional[dict[str, Any]] = None, erro
     return JSONResponse(status_code=status_code, content=body)
 
 
-async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+async def http_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
     meta = build_meta(request_id=request_id)
 
-    code = STATUS_CODE_TO_ERROR_CODE.get(exc.status_code, "UNKNOWN_ERROR")
-    message = str(exc.detail)
-    details = {}
+    http_exc = exc if isinstance(exc, StarletteHTTPException) else StarletteHTTPException(status_code=500, detail=str(exc))
+    code = STATUS_CODE_TO_ERROR_CODE.get(http_exc.status_code, "UNKNOWN_ERROR")
+    message = str(http_exc.detail)
+    details: dict[str, Any] = {}
 
-    if isinstance(exc.detail, dict):
-        code = exc.detail.get("code", code)
-        message = exc.detail.get("message", str(exc.detail))
-        details = exc.detail.get("details", {})
+    if isinstance(http_exc.detail, dict):
+        code = http_exc.detail.get("code", code)
+        message = http_exc.detail.get("message", str(http_exc.detail))
+        details = http_exc.detail.get("details", {})
 
-    headers = {}
-    if exc.status_code == status.HTTP_405_METHOD_NOT_ALLOWED:
-        headers["Allow"] = getattr(exc, "headers", {}).get("Allow", "GET, POST, PATCH, PUT, DELETE")
+    headers: dict[str, str] = {}
+    if http_exc.status_code == status.HTTP_405_METHOD_NOT_ALLOWED:
+        headers["Allow"] = getattr(http_exc, "headers", {}).get("Allow", "GET, POST, PATCH, PUT, DELETE")
 
     error_obj = {
         "code": code,
@@ -68,7 +69,7 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException) 
     }
 
     return JSONResponse(
-        status_code=exc.status_code,
+        status_code=http_exc.status_code,
         headers=headers if headers else None,
         content={
             "data": None,
@@ -78,14 +79,15 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException) 
     )
 
 
-async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+async def validation_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
     meta = build_meta(request_id=request_id)
+    val_exc = exc if isinstance(exc, RequestValidationError) else None
 
     error_obj = {
         "code": "VALIDATION_ERROR",
         "message": "Request body failed schema validation",
-        "details": {"errors": exc.errors()},
+        "details": {"errors": val_exc.errors() if val_exc is not None else []},
     }
 
     return JSONResponse(
@@ -98,8 +100,9 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     )
 
 
-async def resource_lock_exception_handler(request: Request, exc: ResourceLockUnavailableError) -> JSONResponse:
+async def resource_lock_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    lock_exc = exc if isinstance(exc, ResourceLockUnavailableError) else ResourceLockUnavailableError("resource")
     return await http_exception_handler(request, StarletteHTTPException(
-        status_code=exc.status_code,
-        detail={"code": exc.code, "message": "Distributed resource locking is unavailable", "details": {}},
+        status_code=lock_exc.status_code,
+        detail={"code": lock_exc.code, "message": "Distributed resource locking is unavailable", "details": {}},
     ))

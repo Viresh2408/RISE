@@ -4,7 +4,9 @@ Each cycle, per monitored project:
 1. Evaluate every active ``AlertRule`` against Prometheus (read-through only).
    Prometheus unreachable -> the rule is SKIPPED honestly (no synthesized
    metrics, no invented incidents).
-2. Poll the project's health endpoint when ``health_config`` carries one.
+2. Poll the project's health endpoint when ``health_config`` carries one;
+   a >=500 response OR an unreachable endpoint (connect/timeout/DNS/TLS)
+   becomes a ``health-poller`` signal with the URL + failure as evidence.
 3. Correlate breached signals (correlation_engine) and open ONE incident per
    cluster (dedup: an open incident with the same title for the project wins).
 4. Persist a firing ``Alert`` row per breached rule + ``IncidentEvent`` rows.
@@ -194,6 +196,11 @@ def evaluate_project(
                         source="health-poller", name="health_endpoint_5xx",
                         resource_id=project.name, severity="SEV2", timestamp=now,
                         detail=f"GET {health_url} -> HTTP {resp.status_code}"))
+                elif resp.status_code >= 400:
+                    signals.append(Signal(
+                        source="health-poller", name="health_endpoint_4xx",
+                        resource_id=project.name, severity="SEV3", timestamp=now,
+                        detail=f"GET {health_url} -> HTTP {resp.status_code}"))
             finally:
                 if close_client:
                     try:
@@ -201,7 +208,16 @@ def evaluate_project(
                     except Exception:
                         pass
         except Exception as exc:
+            # The health URL is the user-configured monitored target, so its
+            # unreachability (connect error / timeout / DNS / TLS) IS the
+            # failure signal — not a telemetry-source outage to skip silently
+            # (contrast Prometheus above). Open an incident with evidence,
+            # via the same correlate/dedup/audit path as a 5xx response.
             logger.warning("detection_loop: health poll failed for %s: %s", project.id, exc)
+            signals.append(Signal(
+                source="health-poller", name="health_endpoint_unreachable",
+                resource_id=project.name, severity="SEV2", timestamp=now,
+                detail=f"GET {health_url} failed: {type(exc).__name__}: {exc}"))
 
     if not signals:
         return []

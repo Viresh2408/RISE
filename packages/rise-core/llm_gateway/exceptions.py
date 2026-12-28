@@ -53,8 +53,9 @@ class StructuredOutputError(LLMGatewayError):
 class AllProvidersFailedError(LLMGatewayError):
     """Raised when every provider in the configured chain raised ProviderError."""
 
-    def __init__(self, attempted: list[str]) -> None:
+    def __init__(self, attempted: list[str], last_errors: list[str] | None = None) -> None:
         self.attempted = attempted
+        self.last_errors = list(last_errors or [])
         super().__init__(
             f"All configured LLM providers failed. Attempted: {attempted}"
         )

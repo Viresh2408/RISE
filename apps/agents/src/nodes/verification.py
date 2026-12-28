@@ -223,19 +223,29 @@ async def verify_github_pr_live(
     client: Optional[httpx.AsyncClient] = None,
 ) -> Dict[str, Any]:
     """Make a live GitHub API call to independently verify that the PR genuinely exists and is open."""
-    owner = owner or os.getenv("GITHUB_OWNER", "Viresh2408")
-    repo = repo or os.getenv("GITHUB_REPO", "RISE")
-    token = token or os.getenv("GITHUB_TOKEN", "").strip()
-
     pr_number = None
+    url_owner = None
+    url_repo = None
     if isinstance(pr_identifier, int):
         pr_number = pr_identifier
     elif isinstance(pr_identifier, str):
-        match = re.search(r"/pull/(\d+)", pr_identifier)
-        if match:
-            pr_number = int(match.group(1))
-        elif pr_identifier.isdigit():
-            pr_number = int(pr_identifier)
+        full_match = re.search(
+            r"github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)",
+            pr_identifier,
+        )
+        if full_match:
+            url_owner, url_repo = full_match.group(1), full_match.group(2)
+            pr_number = int(full_match.group(3))
+        else:
+            match = re.search(r"/pull/(\d+)", pr_identifier)
+            if match:
+                pr_number = int(match.group(1))
+            elif pr_identifier.isdigit():
+                pr_number = int(pr_identifier)
+
+    owner = (owner or url_owner or "").strip() or os.getenv("GITHUB_OWNER", "Viresh2408")
+    repo = (repo or url_repo or "").strip() or os.getenv("GITHUB_REPO", "RISE")
+    token = token or os.getenv("GITHUB_TOKEN", "").strip()
 
     headers = {
         "Accept": "application/vnd.github+json",
@@ -550,7 +560,12 @@ async def run_verification_agent(
             pr_id = exec_res.split("Created PR:")[-1].strip()
 
     if pr_id:
-        github_check = await verify_github_pr_live(pr_id, client=http_client)
+        verify_kwargs: Dict[str, Any] = {"client": http_client}
+        if state.get("repo_owner"):
+            verify_kwargs["owner"] = state.get("repo_owner")
+        if state.get("repo_name"):
+            verify_kwargs["repo"] = state.get("repo_name")
+        github_check = await verify_github_pr_live(pr_id, **verify_kwargs)
         # Update or append github_pr_verification check
         updated_checks = [c for c in result_obj.checks if c.name != "github_pr_verification"]
         if github_check.get("verified"):

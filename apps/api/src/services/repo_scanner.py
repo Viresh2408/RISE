@@ -473,6 +473,7 @@ async def fetch_repo_files(
         "tree_truncated": False,
         "files_fetched": 0,
         "files_skipped": 0,
+        "blob_fetch_failures": 0,
         "bytes_fetched": 0,
     }
     try:
@@ -482,7 +483,20 @@ async def fetch_repo_files(
         )
         headers = _github_headers(token)
         resp = await client.get(tree_url, headers=headers)
-        if resp.status_code in (401, 403) and "rate limit" not in resp.text.lower():
+        # Rate limiting must be classified FIRST: a 403 rate-limit response
+        # previously fell into access_denied below (dead rate_limited branch),
+        # misdiagnosing quota exhaustion as a permissions problem.
+        is_rate_limited = resp.status_code == 429 or (
+            resp.status_code == 403
+            and (
+                "rate limit" in resp.text.lower()
+                or (resp.headers.get("x-ratelimit-remaining") or "").strip() == "0"
+            )
+        )
+        if is_rate_limited:
+            stats["error"] = "rate_limited"
+            return {}, None, stats
+        if resp.status_code in (401, 403):
             if _used_auth(headers) and token != "__anonymous__":
                 # Retry public content anonymously when the server-side
                 # credential is rejected; private content still denies below.
@@ -499,9 +513,6 @@ async def fetch_repo_files(
             return {}, None, stats
         if resp.status_code in (401, 403):
             stats["error"] = "access_denied"
-            return {}, None, stats
-        if resp.status_code == 403 and "rate limit" in resp.text.lower():
-            stats["error"] = "rate_limited"
             return {}, None, stats
         resp.raise_for_status()
         body = resp.json()
@@ -567,6 +578,9 @@ async def fetch_repo_files(
                 headers=_github_headers(token),
             )
             if blob_resp.status_code != 200:
+                # Distinct from benign skips: this file could not be fetched
+                # at all, so the scan did not cover it (→ incomplete).
+                stats["blob_fetch_failures"] += 1
                 stats["files_skipped"] += 1
                 continue
             blob = blob_resp.json()

@@ -63,8 +63,10 @@ class GeminiAdapter:
         self._cfg = cfg
         self._url = (
             f"{cfg.base_url or _GEMINI_BASE}/models/{cfg.model}:generateContent"
-            f"?key={cfg.api_key}"
         )
+        # Pass the API key in a request header (not the URL query string) so it
+        # is never leaked into httpx request logs or proxy access logs.
+        self._headers = {"x-goog-api-key": cfg.api_key}
 
     async def complete(self, prompt: str) -> RawLLMResponse:
         generation_config: dict[str, Any] = {"responseMimeType": "application/json"}
@@ -77,7 +79,7 @@ class GeminiAdapter:
         }
         try:
             async with httpx.AsyncClient(timeout=self._cfg.timeout_seconds) as client:
-                resp = await client.post(self._url, json=body)
+                resp = await client.post(self._url, json=body, headers=self._headers)
                 resp.raise_for_status()
         except httpx.TimeoutException as exc:
             raise ProviderError(self._cfg.name, exc, timeout=True) from exc

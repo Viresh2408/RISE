@@ -407,9 +407,14 @@ async def github_webhook(
     out to the repo-scan pipeline (idempotent); all events still flow through
     the standard ingestion path below.
     """
+    # Authenticate FIRST: the repo-monitor fan-out below commits scan rows,
+    # so it must never run for an unverified (forged) payload. _ingest
+    # re-verifies on its path; verification is pure header/body comparison.
+    raw = await request.body()
+    await verifier.verify(request, raw)
+
     # Fast path: push → repo monitoring (best-effort, never blocks ingestion).
     try:
-        raw = await request.body()
         import json as _json
 
         payload = _json.loads(raw)

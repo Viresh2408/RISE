@@ -100,19 +100,20 @@ def _validate_github_configuration() -> None:
     """Validate GitHub integration credentials and write scopes on startup to fail loudly if misconfigured."""
     environment = os.getenv("ENVIRONMENT", "local").lower().strip()
     token = os.getenv("GITHUB_TOKEN", "").strip()
-    app_id = os.getenv("GITHUB_APP_ID", "").strip()
-    app_key = os.getenv("GITHUB_APP_PRIVATE_KEY", "").strip()
     owner = os.getenv("GITHUB_OWNER", "Viresh2408")
     repo = os.getenv("GITHUB_REPO", "RISE")
 
     # In production/staging (or when GITHUB_TOKEN is provided), ensure integration credentials and write scopes are valid
     is_prod_env = environment in ("production", "prod", "staging")
     has_token = bool(token and len(token) > 10 and not token.startswith("your_"))
-    has_app = bool(app_id and app_key and not app_id.startswith("123456"))
 
-    if is_prod_env and not has_token and not has_app:
+    # Only GITHUB_TOKEN is consumed by repo_scanner, github_service, and
+    # verification. Do not accept GITHUB_APP_ID/PRIVATE_KEY alone until
+    # installation-token minting is implemented.
+    if is_prod_env and not has_token:
         raise RuntimeError(
-            f"CONFIGURATION ERROR: ENVIRONMENT='{environment}' requires valid GitHub App or GITHUB_TOKEN credentials. "
+            f"CONFIGURATION ERROR: ENVIRONMENT='{environment}' requires a valid GITHUB_TOKEN credential. "
+            "GitHub App installation-token minting is not implemented yet. "
             "Failing startup loudly to prevent runtime failure during incident remediation."
         )
 

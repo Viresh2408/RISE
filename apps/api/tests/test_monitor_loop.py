@@ -23,11 +23,12 @@ def _session():
     return sessionmaker(bind=engine)()
 
 
-def _seed(db, status="monitoring"):
+def _seed(db, status="monitoring", health_config=None):
     tenant_id, project_id = uuid.uuid4(), uuid.uuid4()
     db.add(Tenant(id=tenant_id, name="t"))
     db.add(Project(id=project_id, tenant_id=tenant_id, name="shop",
-                   environment="production", status=status))
+                   environment="production", status=status,
+                   health_config=health_config or {}))
     db.add(AlertRule(id=uuid.uuid4(), tenant_id=tenant_id, project_id=project_id,
                      metric="http_errors", comparator=">", threshold=5.0,
                      duration_s=0, severity="SEV2", active=True))
@@ -109,6 +110,95 @@ def test_open_incident_dedups_repeat_breach():
     second = evaluate_project(db, tenant_id, project, prom_client=_prom_client(43.0))
     assert len(first) == 1 and len(second) == 1
     assert db.query(Incident).count() == 1  # one incident, not two
+    db.close()
+
+
+def _health_client(status_code=None, exc=None):
+    def _handler(request):
+        if exc is not None:
+            raise exc
+        return httpx.Response(status_code)
+    return httpx.Client(transport=httpx.MockTransport(_handler))
+
+
+def test_health_endpoint_5xx_opens_incident_with_evidence():
+    db = _session()
+    tenant_id, project = _seed(db, health_config={"url": "https://shop.example/health"})
+    opened = evaluate_project(db, tenant_id, project, prom_client=_prom_client(1.0),
+                              http_client=_health_client(status_code=503))
+    assert len(opened) == 1
+    assert opened[0].title == "health_endpoint_5xx on shop"
+    event = db.query(IncidentEvent).one()
+    assert event.source == "health-poller"
+    assert event.raw_payload["detail"] == "GET https://shop.example/health -> HTTP 503"
+    db.close()
+
+
+def test_health_endpoint_unreachable_opens_incident_with_evidence():
+    """A down site (connect error) is the monitored failure itself — it must
+    open an evidence-bearing incident, not be swallowed as a log line."""
+    db = _session()
+    tenant_id, project = _seed(db, health_config={"url": "https://down.example/health"})
+    opened = evaluate_project(
+        db, tenant_id, project, prom_client=_prom_client(1.0),
+        http_client=_health_client(exc=httpx.ConnectError("Connection refused")))
+    assert len(opened) == 1
+    assert opened[0].title == "health_endpoint_unreachable on shop"
+    assert opened[0].severity == "SEV2"
+    event = db.query(IncidentEvent).one()
+    assert event.source == "health-poller"
+    assert event.raw_payload["name"] == "health_endpoint_unreachable"
+    assert "https://down.example/health" in event.raw_payload["detail"]
+    assert "ConnectError" in event.raw_payload["detail"]
+    db.close()
+
+
+def test_health_endpoint_timeout_opens_incident():
+    db = _session()
+    tenant_id, project = _seed(db, health_config={"url": "https://slow.example/health"})
+    opened = evaluate_project(
+        db, tenant_id, project, prom_client=_prom_client(1.0),
+        http_client=_health_client(exc=httpx.ReadTimeout("timed out")))
+    assert len(opened) == 1
+    assert opened[0].title == "health_endpoint_unreachable on shop"
+    assert "ReadTimeout" in db.query(IncidentEvent).one().raw_payload["detail"]
+    db.close()
+
+
+def test_health_endpoint_unreachable_dedups_repeat_failure():
+    db = _session()
+    tenant_id, project = _seed(db, health_config={"url": "https://down.example/health"})
+    first = evaluate_project(
+        db, tenant_id, project, prom_client=_prom_client(1.0),
+        http_client=_health_client(exc=httpx.ConnectError("Connection refused")))
+    second = evaluate_project(
+        db, tenant_id, project, prom_client=_prom_client(1.0),
+        http_client=_health_client(exc=httpx.ConnectError("Connection refused")))
+    assert len(first) == 1 and len(second) == 1
+    assert db.query(Incident).count() == 1  # one incident, not two
+    db.close()
+
+
+def test_health_endpoint_4xx_opens_incident_with_evidence():
+    db = _session()
+    tenant_id, project = _seed(db, health_config={"url": "https://shop.example/health"})
+    opened = evaluate_project(db, tenant_id, project, prom_client=_prom_client(1.0),
+                              http_client=_health_client(status_code=404))
+    assert len(opened) == 1
+    assert opened[0].title == "health_endpoint_4xx on shop"
+    assert opened[0].severity == "SEV3"
+    event = db.query(IncidentEvent).one()
+    assert event.source == "health-poller"
+    assert event.raw_payload["detail"] == "GET https://shop.example/health -> HTTP 404"
+    db.close()
+
+
+def test_health_endpoint_ok_no_incident():
+    db = _session()
+    tenant_id, project = _seed(db, health_config={"url": "https://shop.example/health"})
+    opened = evaluate_project(db, tenant_id, project, prom_client=_prom_client(1.0),
+                              http_client=_health_client(status_code=200))
+    assert opened == [] and db.query(Incident).count() == 0
     db.close()
 
 

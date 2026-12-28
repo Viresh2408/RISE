@@ -30,6 +30,16 @@ module "eks" {
   max_size       = 4
 }
 
+resource "aws_kms_key" "artifacts" {
+  description             = "S3 artifacts encryption key for ${var.environment}"
+  deletion_window_in_days = 30
+  enable_key_rotation     = true
+
+  tags = {
+    Environment = var.environment
+  }
+}
+
 # S3 Bucket for Incident Artifacts
 resource "aws_s3_bucket" "artifacts" {
   bucket        = local.artifact_bucket_name
@@ -56,7 +66,8 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "artifacts_encrypt
 
   rule {
     apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
+      sse_algorithm     = "aws:kms"
+      kms_master_key_id = aws_kms_key.artifacts.arn
     }
   }
 }

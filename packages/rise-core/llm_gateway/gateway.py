@@ -132,6 +132,7 @@ class LLMGateway:
         """
         schema_json = json.dumps(output_schema.model_json_schema(), indent=2)
         attempted_providers: list[str] = []
+        provider_errors: list[str] = []
 
         def _record(**kw: object) -> None:
             """Persist a usage row (no-op when *db* is None) then notify the
@@ -157,6 +158,7 @@ class LLMGateway:
                 raw = await adapter.complete(prompt)
             except ProviderError as exc:
                 logger.warning("[%s] Provider error: %s", pcfg.name, exc)
+                provider_errors.append(str(exc))
                 latency_ms = int((time.monotonic() - t0) * 1000)
                 _record(
                     provider=pcfg.name,
@@ -262,7 +264,9 @@ class LLMGateway:
             )
             return obj
 
-        raise AllProvidersFailedError(attempted=attempted_providers)
+        raise AllProvidersFailedError(
+            attempted=attempted_providers, last_errors=provider_errors
+        )
 
 
 # ---------------------------------------------------------------------------

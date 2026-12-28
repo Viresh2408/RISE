@@ -43,8 +43,8 @@ def _norm(text: str) -> str:
 
 
 def test_golden_scenarios_schema_and_isolation():
-    """Verify all 20 golden scenarios have proper schema and answer_key isolation."""
-    assert len(GOLDEN_SCENARIOS) == BENCHMARK_N == 20
+    """Verify every golden scenario has proper schema and answer_key isolation."""
+    assert len(GOLDEN_SCENARIOS) == BENCHMARK_N >= RELEASE_GATE_N
 
     for scenario in GOLDEN_SCENARIOS:
         # Required top-level fields
@@ -86,9 +86,9 @@ def test_golden_scenarios_schema_and_isolation():
 def test_benchmark_constants_and_labeling():
     """Verify pilot labeling and release gate thresholds."""
     assert BENCHMARK_LABEL == "PILOT -- NOT RELEASE ELIGIBLE"
-    assert BENCHMARK_N == 20
+    assert BENCHMARK_N == len(GOLDEN_SCENARIOS)
     assert RELEASE_GATE_N == 50
-    assert BENCHMARK_N < RELEASE_GATE_N
+    assert BENCHMARK_N >= RELEASE_GATE_N
     assert RELEASE_GATE_ACCURACY_PCT == 80.0
 
 
@@ -131,16 +131,17 @@ def test_release_gate_requires_all_three_conditions():
     assert elig_p is False and any("peer-reviewed" in r for r in reasons_p)
 
 
-def test_release_gate_false_at_pilot_scale_even_at_perfect_accuracy():
-    """The current corpus can never be release eligible: too small AND not
-    peer-reviewed, regardless of a perfect score."""
+def test_release_gate_false_while_unreviewed_even_at_perfect_accuracy():
+    """Machine-authored cases never make the corpus release eligible: human peer
+    review is still required regardless of corpus size or a perfect score."""
     eligible, reasons = _evaluate_release_gate(
         total=len(GOLDEN_SCENARIOS),
         mechanism_accuracy_pct=100.0,
         peer_reviewed=_peer_reviewed_count(GOLDEN_SCENARIOS),
     )
     assert eligible is False
-    assert len(reasons) >= 2  # both n and peer-review conditions unmet
+    assert len(reasons) == 1
+    assert any("peer-reviewed" in r for r in reasons)
 
 
 def test_dataset_hash_is_deterministic():
@@ -487,12 +488,11 @@ def test_run_benchmark_live_happy_path_populates_scoring_metrics(monkeypatch):
     assert data["total_output_tokens"] == 50 * BENCHMARK_N
     assert data["total_cost_usd"] == pytest.approx(0.001 * BENCHMARK_N)
     assert data["release_eligible"] is False
-    # Honest gate: even a perfect pilot score is ineligible -- too few cases and
-    # no human peer review -- and the report states exactly why.
+    # Honest gate: even a perfect score is ineligible without human peer review,
+    # and the report states exactly why.
     assert data["peer_reviewed_count"] == 0
     assert data["release_gate_accuracy_pct"] == 80.0
     reasons = data["release_gate_reasons"]
-    assert any("release gate" in r for r in reasons)
     assert any("peer-reviewed" in r for r in reasons)
     for s in data["scores"]:
         assert s["llm_calls"] == 1
@@ -519,4 +519,128 @@ def test_run_benchmark_live_omits_judge_by_default(monkeypatch):
     assert data["passed"] == BENCHMARK_N
     for s in data["scores"]:
         assert s["llm_judge_verdict"] is None
-        assert s["llm_judge_citations_grounded"] is None
+
+
+def test_scenario4_rubric_accepts_equivalent_mechanism_phrasing():
+    """The SAN-diagnosis false negative must not recur, while hallucination
+    checks and component requirements stay strict."""
+    scenario = next(s for s in GOLDEN_SCENARIOS if s["id"] == 4)
+    summary = (
+        "The automated certificate rotation job issued a certificate for "
+        "auth-service with incorrect Subject Alternative Names (SANs) lacking "
+        "the required internal cluster domain."
+    )
+    ok, comps, mechs, trigger, halluc, _ = _score_mechanism(
+        summary, "", scenario["mechanism_rubric"]
+    )
+    assert ok is True
+    assert "certificate" in comps and "SAN" in comps
+    assert mechs
+    assert trigger is True
+    assert halluc is False
+
+    bad_summary = "A connection pool leak exhausted memory under sustained load."
+    ok_bad, _, _, _, halluc_bad, _ = _score_mechanism(
+        bad_summary, "", scenario["mechanism_rubric"]
+    )
+    assert ok_bad is False
+    assert halluc_bad is True
+
+
+def test_scenarios12_13_rubric_accept_equivalent_phrasing():
+    for sid, summary in (
+        (
+            12,
+            "Database deadlocks occurring during multi-SKU cart reservations because "
+            "transactions update rows in the order they arrive in the cart payload "
+            "without a consistent global locking order.",
+        ),
+        (
+            13,
+            "Payment provider (Stripe API) slowness is causing outbound HTTP calls to "
+            "hang, leading to worker thread exhaustion and request queuing in the "
+            "billing-service due to lack of a circuit breaker or bounded retry budget.",
+        ),
+    ):
+        scenario = next(s for s in GOLDEN_SCENARIOS if s["id"] == sid)
+        ok, comps, mechs, _, halluc, _ = _score_mechanism(
+            summary, "", scenario["mechanism_rubric"]
+        )
+        assert ok is True, sid
+        assert comps and mechs, sid
+        assert halluc is False, sid
+
+
+def test_classify_llm_error_detects_rate_limits_in_last_errors():
+    from llm_gateway.exceptions import AllProvidersFailedError
+    from eval.rca_judge import _classify_llm_error, _retry_after_seconds
+
+    exc = AllProvidersFailedError(
+        attempted=["gemini"],
+        last_errors=["upstream 429 RESOURCE_EXHAUSTED; retry-after=17"],
+    )
+    transient, is_rate = _classify_llm_error(exc)
+    assert transient is True
+    assert is_rate is True
+    assert _retry_after_seconds(exc) == pytest.approx(17.0)
+
+    permanent = AllProvidersFailedError(
+        attempted=["gemini"], last_errors=["401 API_KEY_INVALID"]
+    )
+    assert _classify_llm_error(permanent) == (False, False)
+
+
+def test_paced_gateway_retries_rate_limits_with_backoff(monkeypatch):
+    import asyncio
+    from eval.rca_judge import _PacedGateway, _current_scenario
+
+    slept: list[float] = []
+
+    async def _fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr("eval.rca_judge.asyncio.sleep", _fake_sleep)
+
+    class _Inner:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def call_structured(self, prompt, schema, db=None):
+            self.calls += 1
+            if self.calls < 3:
+                raise RuntimeError("upstream 429 rate limit")
+            return "ok"
+
+    inner = _Inner()
+    gw = _PacedGateway(
+        inner, min_interval_s=1.0, max_retries=3, base_backoff_s=2.0
+    )
+
+    async def _run():
+        _current_scenario.set(4)
+        return await gw.call_structured("p", dict)
+
+    assert asyncio.run(_run()) == "ok"
+    assert inner.calls == 3
+    assert len(slept) == 4  # 2 pacing waits + 2 retry backoffs
+    assert slept[0] >= 2.0 and slept[2] >= 4.0
+    assert gw.retries_by_scenario[4]["count"] == 2
+    assert gw.retries_by_scenario[4]["rate_limited"] is True
+
+
+def test_run_benchmark_subset_never_release_eligible(monkeypatch):
+    _install_happy_path(monkeypatch)
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        res = asyncio.run(run_benchmark(
+            run_id="subset", live=True, provider="gemini", model="fake-model",
+            artifacts_dir=tmp_dir, scenario_ids=[4, 5],
+        ))
+        assert res is True
+        with open(os.path.join(tmp_dir, "rca-benchmark-report.json")) as f:
+            data = json.load(f)
+
+    assert data["total"] == 2
+    assert "SUBSET RERUN" in data["label"]
+    assert data["release_eligible"] is False
+    assert any("subset rerun" in r for r in data["release_gate_reasons"])

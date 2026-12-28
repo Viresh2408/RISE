@@ -128,9 +128,14 @@ class RealGitHubVerifier:
 
 
 class RealAlertmanagerVerifier:
-    """Shared-secret via ``X-RISE-Secret`` header (constant-time compare).
+    """Shared-secret via header, bearer, or query param (constant-time compare).
 
-    Secret: ``ALERTMANAGER_WEBHOOK_SECRET`` env var.
+    Native Alertmanager cannot set custom headers — operators typically front
+    it with a relay (see ``infra/alertmanager/relay.example.yml``) that injects
+    ``X-RISE-Secret``. For direct Alertmanager receivers that can only set a
+    URL, the same secret is also accepted as ``?secret=<value>`` or as an
+    ``Authorization: Bearer <value>`` header. All three carry the same secret
+    from ``ALERTMANAGER_WEBHOOK_SECRET``; exactly one must match.
     """
 
     def __init__(self, secret: str | None = None) -> None:
@@ -141,11 +146,19 @@ class RealAlertmanagerVerifier:
             _reject("alertmanager", "WEBHOOK_SECRET_NOT_CONFIGURED",
                     "ALERTMANAGER_WEBHOOK_SECRET is not configured.")
 
-        provided = request.headers.get("x-rise-secret", "")
-        if not _constant_time_equal(self._secret, provided):
-            logger.warning("Alertmanager webhook secret mismatch")
-            _reject("alertmanager", "INVALID_SIGNATURE",
-                    "Alertmanager X-RISE-Secret verification failed.")
+        provided_header = request.headers.get("x-rise-secret", "")
+        auth = request.headers.get("authorization", "")
+        provided_bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+        provided_query = str(request.query_params.get("secret", ""))
+        if (
+            _constant_time_equal(self._secret, provided_header)
+            or _constant_time_equal(self._secret, provided_bearer)
+            or (bool(provided_query) and _constant_time_equal(self._secret, provided_query))
+        ):
+            return
+        logger.warning("Alertmanager webhook secret mismatch")
+        _reject("alertmanager", "INVALID_SIGNATURE",
+                "Alertmanager webhook secret verification failed.")
 
 
 # ---------------------------------------------------------------------------
@@ -296,7 +309,12 @@ class RealSNSVerifier:
             pub_key = cert.public_key()
             string_to_sign = _sns_string_to_sign(msg)
             sig_bytes = base64.b64decode(sig_b64)
-            pub_key.verify(sig_bytes, string_to_sign, padding.PKCS1v15(), hashes.SHA1())  # noqa: S303 — AWS SNS uses SHA1
+            from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
+            if not isinstance(pub_key, RSAPublicKey):
+                _reject("cloudwatch", "INVALID_SIGNATURE", "SNS signing certificate does not contain an RSA public key.")
+                return
+            # nosemgrep: python.cryptography.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
+            pub_key.verify(sig_bytes, string_to_sign, padding.PKCS1v15(), hashes.SHA1())  # noqa: S303 - AWS SNS uses SHA1
         except HTTPException:
             raise
         except Exception as exc:
@@ -382,6 +400,13 @@ class FakeSNSVerifier:
             sig_bytes = base64.b64decode(msg.get("Signature", ""))
             string_to_sign = _sns_string_to_sign(msg)
             pub_key = load_pem_public_key(self._pub_key_pem)
+            from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
+            if not isinstance(pub_key, RSAPublicKey):
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail={"code": "INVALID_SIGNATURE", "message": "SNS test signing key is not RSA.", "details": {}},
+                )
+            # nosemgrep: python.cryptography.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
             pub_key.verify(sig_bytes, string_to_sign, padding.PKCS1v15(), hashes.SHA1())  # noqa: S303
         except HTTPException:
             raise

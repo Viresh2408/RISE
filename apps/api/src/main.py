@@ -100,23 +100,30 @@ def _validate_github_configuration() -> None:
     """Validate GitHub integration credentials and write scopes on startup to fail loudly if misconfigured."""
     environment = os.getenv("ENVIRONMENT", "local").lower().strip()
     token = os.getenv("GITHUB_TOKEN", "").strip()
-    app_id = os.getenv("GITHUB_APP_ID", "").strip()
-    app_key = os.getenv("GITHUB_APP_PRIVATE_KEY", "").strip()
     owner = os.getenv("GITHUB_OWNER", "Viresh2408")
     repo = os.getenv("GITHUB_REPO", "RISE")
 
     # In production/staging (or when GITHUB_TOKEN is provided), ensure integration credentials and write scopes are valid
     is_prod_env = environment in ("production", "prod", "staging")
     has_token = bool(token and len(token) > 10 and not token.startswith("your_"))
-    has_app = bool(app_id and app_key and not app_id.startswith("123456"))
 
-    if is_prod_env and not has_token and not has_app:
+    # Only GITHUB_TOKEN is consumed by repo_scanner, github_service, and
+    # verification. Do not accept GITHUB_APP_ID/PRIVATE_KEY alone until
+    # installation-token minting is implemented.
+    if is_prod_env and not has_token:
         raise RuntimeError(
-            f"CONFIGURATION ERROR: ENVIRONMENT='{environment}' requires valid GitHub App or GITHUB_TOKEN credentials. "
+            f"CONFIGURATION ERROR: ENVIRONMENT='{environment}' requires a valid GITHUB_TOKEN credential. "
+            "GitHub App installation-token minting is not implemented yet. "
             "Failing startup loudly to prevent runtime failure during incident remediation."
         )
 
     if has_token:
+        # Skip the network probe in local/dev/test environments to avoid blocking
+        # startup with synchronous httpx calls. The probe only matters in
+        # staging/production where a misconfigured token would block real incident
+        # remediation. Local developers have already proven the token works.
+        if not is_prod_env:
+            return
         try:
             import httpx
             resp = httpx.get(
@@ -223,26 +230,34 @@ def _validate_auth_configuration() -> None:
     """Refuse to start if JWT signatures cannot be verified.
 
     Fail closed: unless RISE_TEST_MODE=1 (a test/CI-only bypass already constrained
-    by _assert_safe_test_mode above), SUPABASE_JWT_SECRET must be set so incoming
-    Bearer tokens can have their HS256 signatures verified.  A missing secret
-    previously caused deps/auth.py to "warn and fall through", accepting unverified
-    tokens; that hole is closed here by refusing to boot in any environment.
+    by _assert_safe_test_mode above), at least one JWT verifier must be configured
+    so incoming Bearer tokens can have their signatures verified:
+
+      - SUPABASE_JWT_SECRET — HS256 shared-secret verification.
+      - SUPABASE_JWKS_URL   — RS256 asymmetric verification via JWKS.
+
+    A missing verifier previously caused deps/auth.py to "warn and fall through",
+    accepting unverified tokens; that hole is closed here by refusing to boot in
+    any environment.
 
     Environment variables read:
         RISE_TEST_MODE       – "1" enables the test-only signature bypass.
         SUPABASE_JWT_SECRET  – HS256 secret from Supabase → Settings → API → JWT Secret.
+        SUPABASE_JWKS_URL    – RS256 JWKS endpoint (…/.well-known/jwks.json).
     """
     test_mode = os.getenv("RISE_TEST_MODE", "0") == "1"
     if test_mode:
         return  # test-mode bypass is already environment-guarded by _assert_safe_test_mode
 
     secret = os.getenv("SUPABASE_JWT_SECRET", "").strip()
-    if not secret:
+    jwks_url = os.getenv("SUPABASE_JWKS_URL", "").strip()
+    if not secret and not jwks_url:
         raise RuntimeError(
-            "CONFIGURATION ERROR: SUPABASE_JWT_SECRET is not set and RISE_TEST_MODE is off. "
-            "JWT signatures cannot be verified — refusing to start. Set SUPABASE_JWT_SECRET "
-            "(HS256 secret from Supabase → Settings → API → JWT Secret), or set RISE_TEST_MODE=1 "
-            "in a local/CI environment."
+            "CONFIGURATION ERROR: SUPABASE_JWT_SECRET is not set and SUPABASE_JWKS_URL is not "
+            "set and RISE_TEST_MODE is off. JWT signatures cannot be verified — refusing to "
+            "start. Set SUPABASE_JWT_SECRET (HS256 secret from Supabase → Settings → API → JWT "
+            "Secret) or SUPABASE_JWKS_URL (RS256 JWKS endpoint), or set RISE_TEST_MODE=1 in a "
+            "local/CI environment."
         )
 
 
@@ -266,29 +281,115 @@ from apps.api.src.middleware.envelope import (
 )
 from apps.api.src.routers import ALL_ROUTERS
 from apps.api.src.services.github_monitor import run_github_monitor
-
+from apps.api.src.services.detection.monitor_loop import run_detection_loop
+from apps.api.src.services.repo_monitor import run_repo_monitor_loop
 import logging
 _lifespan_logger = logging.getLogger(__name__)
 
 
+def _event_consumer_enabled() -> bool:
+    """Whether this process should run the in-process stream:events consumer."""
+    return os.getenv("EVENT_CONSUMER_ENABLED", "1").strip().lower() not in {
+        "0", "false", "no", "off",
+    }
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
-    """FastAPI lifespan — start GitHub monitor on boot, cancel on shutdown."""
+    """FastAPI lifespan — start monitors on boot, cancel on shutdown."""
     if os.getenv("ENVIRONMENT", "local").strip().lower() in {"test", "ci"}:
         yield
         return
     interval = int(os.getenv("GITHUB_MONITOR_INTERVAL_SECONDS", "60"))
     monitor_task = asyncio.create_task(run_github_monitor(interval_seconds=interval))
     _lifespan_logger.info("[Lifespan] GitHub monitor started (interval=%ds)", interval)
+    detect_interval = int(os.getenv("DETECTION_LOOP_INTERVAL_SECONDS", "60"))
+    detection_task = asyncio.create_task(run_detection_loop(interval_seconds=detect_interval))
+    _lifespan_logger.info("[Lifespan] Detection loop started (interval=%ds)", detect_interval)
+    # A dedicated worker Deployment consumes stream:events in production. Keep
+    # the in-process consumer for local/dev unless explicitly disabled, so an
+    # API replica and the worker never race the same group unnecessarily.
+    consumer_enabled = _event_consumer_enabled()
+    consumer_task = asyncio.create_task(_run_event_consumer()) if consumer_enabled else None
+    if consumer_enabled:
+        _lifespan_logger.info("[Lifespan] Event consumer started (stream:events -> graph)")
+    else:
+        _lifespan_logger.info(
+            "[Lifespan] In-process event consumer disabled; run the standalone worker"
+        )
+    repo_interval = int(os.getenv("REPO_MONITOR_INTERVAL_SECONDS", "300"))
+    repo_task = asyncio.create_task(run_repo_monitor_loop(interval_seconds=repo_interval))
+    _lifespan_logger.info("[Lifespan] Repo monitor started (interval=%ds)", repo_interval)
     try:
         yield
     finally:
-        monitor_task.cancel()
+        tasks = [
+            (monitor_task, "GitHub monitor"),
+            (detection_task, "Detection loop"),
+            (consumer_task, "Event consumer"),
+            (repo_task, "Repo monitor"),
+        ]
+        for task, name in tasks:
+            if task is None:
+                continue
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            _lifespan_logger.info("[Lifespan] %s stopped.", name)
+
+
+def _consume_events_once(redis_client, checkpointer) -> int:
+    """Run one event-consumer poll with a DB session for reference validation.
+
+    The session is created inside the worker thread because SQLAlchemy sessions
+    are not thread-safe. Without it the consumer silently skips
+    ``_validate_persisted_references`` and could start a graph run for an
+    envelope whose persisted tenant/incident/event rows disagree.
+    """
+    from apps.agents.src.workers.event_consumer import consume_once
+    from db.session import SessionLocal
+
+    db = SessionLocal()
+    try:
+        return consume_once(redis_client, checkpointer=checkpointer, db=db)
+    finally:
+        db.close()
+
+
+async def _run_event_consumer() -> None:
+    """Lifespan worker: durable stream:events -> agent-graph consumer (WS-7).
+
+    XACK-after-processing, reclaim, idempotency, DLQ and PostgresSaver all live
+    in apps.agents.src.workers.event_consumer. Redis/checkpointer outages are
+    logged with backoff — they must not crash the API process.
+    """
+    backoff_s = 5.0
+    checkpointer = None
+    redis_client = None
+    while True:
         try:
-            await monitor_task
+            if redis_client is None:
+                import redis as _redis
+                redis_client = _redis.Redis.from_url(
+                    os.getenv("REDIS_URL", "redis://localhost:6379/0"),
+                    decode_responses=False)
+                redis_client.ping()
+            if checkpointer is None:
+                from apps.agents.src.workers.event_consumer import get_checkpointer
+                checkpointer = await asyncio.to_thread(get_checkpointer)
+            await asyncio.to_thread(_consume_events_once, redis_client, checkpointer)
+            backoff_s = 5.0
+            await asyncio.sleep(float(os.getenv("EVENT_CONSUMER_POLL_SECONDS", "2")))
         except asyncio.CancelledError:
-            pass
-        _lifespan_logger.info("[Lifespan] GitHub monitor stopped.")
+            break
+        except Exception as exc:
+            _lifespan_logger.warning("[Lifespan] Event consumer error (retry in %.0fs): %s", backoff_s, exc)
+            redis_client = None
+            checkpointer = None
+            await asyncio.sleep(backoff_s)
+            backoff_s = min(backoff_s * 2, 120.0)
 
 
 app = FastAPI(

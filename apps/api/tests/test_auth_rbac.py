@@ -97,6 +97,12 @@ POL_ID    = "33334444-5555-6666-7777-888899990000"
 
 @pytest.fixture(autouse=True)
 def seed_rbac_db():
+    # Hermetic auth: importing the app runs load_dotenv, which re-injects
+    # RISE_TEST_MODE=1 from the repo .env AFTER the module-level pop above.
+    # Scrub it per-test so signature verification stays strict here whether
+    # this file runs standalone or in the full suite (which otherwise only
+    # passes because an unrelated module happens to set "0" at import).
+    os.environ["RISE_TEST_MODE"] = "0"
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_redis_client] = override_get_redis
     Base.metadata.create_all(bind=engine)
@@ -131,15 +137,27 @@ def seed_rbac_db():
             db.add(inc)
 
     db.flush()
+    # WS-4a grounded fixture: approve must resolve a target file from the
+    # plan or the endpoint honestly returns 409 MANUAL_PLAN_REQUIRED. The
+    # unmocked approve tests below fail closed at the GitHub write (no live
+    # credentials in test) which still returns HTTP 200 (requires_human).
+    _grounded = {
+        "action_type": "code_fix_pr",
+        "action_steps": [{"tool": "code_fix_pr",
+                          "params": {"file": "apps/api/src/deps/redis.py",
+                                     "diff": "@@ -1 +1 @@\n-old\n+new\n"}}],
+        "rollback_plan": [{"tool": "revert_pr", "params": {}}],
+        "plan_rationale": "grounded rbac fixture",
+    }
     for action_id in (ACT_ID, REJECT_ACT_ID, MODIFY_ACT_ID):
         action = db.get(RemediationAction, uuid.UUID(action_id))
         if action is None:
             action = RemediationAction(id=uuid.UUID(action_id), tenant_id=uuid.UUID(TENANT_ID),
                 incident_id=_parse_uuid(INC_ID), action_type="code_fix_pr",
-                action_plan={"action_type": "code_fix_pr"}, risk_tier="critical", status="pending_approval")
+                action_plan=dict(_grounded), risk_tier="critical", status="pending_approval")
             db.add(action)
         action.status = "pending_approval"
-        action.action_plan = {"action_type": "code_fix_pr"}
+        action.action_plan = dict(_grounded)
     if db.get(RiskPolicy, uuid.UUID(POL_ID)) is None:
         db.add(RiskPolicy(id=uuid.UUID(POL_ID), tenant_id=uuid.UUID(TENANT_ID),
             action_pattern="rbac-policy-fixture", environment="staging", risk_tier="medium", requires_approval=True))
@@ -274,10 +292,16 @@ class TestStartupGuard:
 class TestAuthConfigurationGuard:
     """main.py _validate_auth_configuration() must fail closed on a missing JWT secret (plan 0.3/0.5)."""
 
-    def _run_auth_guard(self, test_mode: str | None, secret: str | None) -> None:
+    def _run_auth_guard(
+        self,
+        test_mode: str | None,
+        secret: str | None,
+        jwks: str | None = None,
+    ) -> None:
         """Call _validate_auth_configuration directly with patched env variables."""
         old_test_mode = os.environ.get("RISE_TEST_MODE")
         old_secret    = os.environ.get("SUPABASE_JWT_SECRET")
+        old_jwks      = os.environ.get("SUPABASE_JWKS_URL")
         try:
             if test_mode is None:
                 os.environ.pop("RISE_TEST_MODE", None)
@@ -287,6 +311,10 @@ class TestAuthConfigurationGuard:
                 os.environ.pop("SUPABASE_JWT_SECRET", None)
             else:
                 os.environ["SUPABASE_JWT_SECRET"] = secret
+            if jwks is None:
+                os.environ.pop("SUPABASE_JWKS_URL", None)
+            else:
+                os.environ["SUPABASE_JWKS_URL"] = jwks
             import apps.api.src.main as main_mod
             main_mod._validate_auth_configuration()
         finally:
@@ -299,6 +327,10 @@ class TestAuthConfigurationGuard:
                 os.environ.pop("SUPABASE_JWT_SECRET", None)
             else:
                 os.environ["SUPABASE_JWT_SECRET"] = old_secret
+            if old_jwks is None:
+                os.environ.pop("SUPABASE_JWKS_URL", None)
+            else:
+                os.environ["SUPABASE_JWKS_URL"] = old_jwks
 
     def test_missing_secret_without_test_mode_raises(self):
         """No SUPABASE_JWT_SECRET and RISE_TEST_MODE off → refuse to start."""
@@ -317,6 +349,14 @@ class TestAuthConfigurationGuard:
     def test_secret_present_never_raises(self):
         """A configured secret satisfies the guard."""
         self._run_auth_guard(test_mode="0", secret="a-real-supabase-secret")  # must not raise
+
+    def test_jwks_url_only_never_raises(self):
+        """A configured JWKS URL satisfies the guard even without an HS256 secret."""
+        self._run_auth_guard(
+            test_mode="0",
+            secret=None,
+            jwks="https://example.supabase.co/auth/v1/.well-known/jwks.json",
+        )  # must not raise
 
 
 

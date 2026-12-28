@@ -33,11 +33,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from db.models import (
+    AgentRun,
     AgentStepResult,
     Comment,
     Evidence,
     ImpactAssessment,
     Incident,
+    IncidentEvent,
+    Project,
     RemediationAction,
     RootCause,
     Service,
@@ -55,9 +58,10 @@ from schemas import (
     ReinvestigateResponse,
 )
 from schemas.agent_state import compute_risk_score
-from apps.api.src.deps import get_db, require_role, UserContext
+from apps.api.src.deps import get_db, get_redis_client, require_role, UserContext
 from apps.api.src.middleware.audit import write_audit_event
 from apps.api.src.middleware.envelope import build_meta, build_response
+from apps.api.src.services.ingestion.dlq import publish_event
 
 logger = logging.getLogger(__name__)
 
@@ -223,6 +227,28 @@ def _resolve_service(
     return svc
 
 
+def _resolve_project_for_incident(
+    db: Session,
+    tenant_id: uuid.UUID,
+    svc: Service,
+) -> Optional[uuid.UUID]:
+    """Bind a manually created incident to a project, honestly.
+
+    Prefer the service's project; otherwise adopt the tenant's sole project.
+    A tenant with several projects (or none) yields ``None`` rather than
+    guessing — the incident stays project-less and downstream validation treats
+    it as the documented pre-project contract.
+    """
+    if svc.project_id is not None:
+        return svc.project_id
+    rows = db.execute(
+        select(Project).where(Project.tenant_id == tenant_id)
+    ).scalars().all()
+    if len(rows) == 1:
+        return rows[0].id
+    return None
+
+
 # ── Cursor helpers (opaque base64-encoded ISO timestamp) ──────────────────────
 
 def _encode_cursor(dt: datetime) -> str:
@@ -247,6 +273,7 @@ async def list_incidents(
     status_param: Optional[str] = Query(None, alias="status"),
     severity: Optional[str] = Query(None),
     service: Optional[str] = Query(None),
+    project_id: Optional[str] = Query(None),
     from_date: Optional[str] = Query(None, alias="from"),
     to_date: Optional[str] = Query(None, alias="to"),
     cursor: Optional[str] = Query(None),
@@ -260,6 +287,23 @@ async def list_incidents(
         .where(Incident.tenant_id == tenant_id)
         .order_by(Incident.created_at.desc())
     )
+
+    # Project scope (WS-5 live wiring): filter to one tenant-owned project.
+    # Unknown/foreign project -> honest empty list, never another tenant's rows.
+    if project_id:
+        from db.models import Project as _Project
+        try:
+            pid = uuid.UUID(str(project_id))
+        except (ValueError, TypeError):
+            pid = None
+        prow = None
+        if pid is not None:
+            prow = db.execute(select(_Project).where(
+                _Project.id == pid, _Project.tenant_id == tenant_id)).scalar_one_or_none()
+        if prow is None:
+            meta = build_meta(next_cursor=None)
+            return build_response(data=[], meta=meta)
+        stmt = stmt.where(Incident.project_id == pid)
 
     if status_param:
         stmt = stmt.where(Incident.status == status_param)
@@ -475,10 +519,16 @@ async def get_incident(
             "similar_incidents": [],
         }
     else:
-        # Fallback to AgentStepResult if available
+        # Fallback to AgentStepResult for THIS incident only. AgentStepResult has
+        # no incident_id, so join through AgentRun; without it we could surface
+        # another incident's root cause within the same tenant.
         step = db.execute(
-            select(AgentStepResult).where(
+            select(AgentStepResult)
+            .join(AgentRun, AgentStepResult.agent_run_id == AgentRun.id)
+            .where(
                 AgentStepResult.tenant_id == tenant_id,
+                AgentRun.tenant_id == tenant_id,
+                AgentRun.incident_id == incident.id,
                 AgentStepResult.agent_name.in_(["root_cause", "node_root_cause"]),
             ).order_by(AgentStepResult.created_at.desc())
         ).scalars().first()
@@ -498,29 +548,13 @@ async def get_incident(
                 "similar_incidents": [],
             }
         else:
-            # Compute confidence from real error signals in the incident description
-            computed_confidence = _compute_confidence(
-                incident.title, incident.description or "", incident.severity
-            )
-
+            # Honest empty: no RCA has run yet. Never fabricate log/metric evidence.
             root_cause_data = {
-                "cause": f"Root Cause: {incident.title}",
-                "confidence": computed_confidence,
-                "explanation": f"Fault Diagnosis: {incident.description or incident.title}. Context builder analyzed logs, metric spikes, and git diffs.",
-                "evidence": [
-                    {
-                        "id": f"ev-{str(incident.id)[:6]}-01",
-                        "source": "Alert Ingestion Engine",
-                        "type": "log_trace",
-                        "description": f"Log anomaly detected on service {service_name or 'demo-app'}: {incident.description or incident.title}",
-                    },
-                    {
-                        "id": f"ev-{str(incident.id)[:6]}-02",
-                        "source": "Prometheus Metric Bus",
-                        "type": "metric_spike",
-                        "description": f"Error rate spiked above baseline threshold. Severity: {incident.severity}.",
-                    },
-                ],
+                "cause": None,
+                "confidence": None,
+                "explanation": ("No automated root-cause analysis has run for this incident yet. "
+                                "Request investigation to generate one."),
+                "evidence": [],
                 "similar_incidents": [],
             }
 
@@ -546,30 +580,15 @@ async def get_incident(
                 blast_radius_services=blast_radius,
                 severity=ia_row.severity,
                 estimated_users_affected=ia_row.estimated_users_affected,
-                confidence=float((root_cause_data or {}).get("confidence", 0.5)),
+                confidence=float((root_cause_data or {}).get("confidence") or 0.5),
                 correlated_events_count=len((root_cause_data or {}).get("evidence", [])),
                 topology_missing=False,
             ),
         }
     else:
-        # Synthetic fallback — no agent run yet for this incident
-        fallback_blast = [service_name] if service_name else ["demo-app"]
-        fallback_users = 1500 if incident.severity == "SEV1" else 300
-        fallback_score = compute_risk_score(
-            blast_radius_services=fallback_blast,
-            severity=incident.severity,
-            estimated_users_affected=fallback_users,
-            confidence=float((root_cause_data or {}).get("confidence", 0.5)),
-            correlated_events_count=0,
-            topology_missing=False,
-        )
-        impact_data = {
-            "blast_radius": fallback_blast,
-            "severity": incident.severity,
-            "estimated_users_affected": fallback_users,
-            "business_impact_notes": f"Potential service disruption affecting {service_name or 'target service'}.",
-            "risk_score": fallback_score,
-        }
+        # Honest empty: no impact assessment has run. Never fabricate blast radius
+        # or user counts; the detail page renders an explicit "not computed" state.
+        impact_data = None
 
     # Fetch Remediation Actions
     action_rows = db.execute(
@@ -589,19 +608,13 @@ async def get_incident(
         }
         for act in action_rows
     ]
-    if not actions_list:
-        actions_list = [
-            {
-                "id": f"act-{str(incident.id)[:8]}",
-                "incident_id": str(incident.id),
-                "name": f"Automated Remediation Fix: Restart {service_name or 'service'} and apply patch",
-                "risk_tier": "medium",
-                "status": "pending_approval",
-            }
-        ]
+    # No real RemediationAction rows means no approvable action exists yet. Do not
+    # invent a placeholder with a non-UUID id — approve/reject would 404 on it.
+
+
 
     # Construct Decision Data from actual recorded ActionPlan if available
-    svc_label = service_name or "demo-app"
+    svc_label = service_name or "the affected service"
 
     # Compute confidence from real incident error signals
     decision_confidence = _compute_confidence(
@@ -609,7 +622,10 @@ async def get_incident(
     )
     # If root_cause_data already has a DB-backed confidence, defer to it
     if root_cause_data and root_cause_data.get("confidence") is not None:
-        decision_confidence = root_cause_data["confidence"]
+        try:
+            decision_confidence = float(root_cause_data["confidence"])
+        except (TypeError, ValueError):
+            pass
 
     recorded_plan = None
     if action_rows and action_rows[0].action_plan:
@@ -739,15 +755,19 @@ async def create_incident(
 
     # Resolve or auto-create the service (is_auto_created=True if new)
     svc = _resolve_service(db, tenant_id, req.affected_service)
+    project_id = _resolve_project_for_incident(db, tenant_id, svc)
 
     incident = Incident(
         tenant_id=tenant_id,
+        project_id=project_id,
         title=req.title,
         description=req.description,
         status="open",
         severity=req.severity,
         affected_service_id=svc.id,
     )
+    if project_id is not None and svc.project_id is None:
+        svc.project_id = project_id
     db.add(incident)
     db.flush()  # populates incident.id, incident.created_at, incident.updated_at
 
@@ -778,9 +798,11 @@ async def reinvestigate_incident(
     incident_id: str,
     user: UserContext = Depends(require_role("engineer")),
     db: Session = Depends(get_db),
+    redis_client: Any = Depends(get_redis_client),
 ):
     tenant_id = _parse_uuid(user.tenant_id)
     inc_uuid = _parse_uuid(incident_id)
+    actor = f"user:{user.user_id}"
 
     incident = db.execute(
         select(Incident).where(
@@ -795,11 +817,76 @@ async def reinvestigate_incident(
             detail={"code": "NOT_FOUND", "message": f"Incident {incident_id} not found", "details": {}},
         )
 
-    # Stub: full Celery dispatch is a follow-up task.
-    # No state mutation → no audit event required.
-    placeholder_run_id = str(uuid.uuid4())
+    svc_name = ""
+    if incident.affected_service_id:
+        svc = db.execute(
+            select(Service).where(
+                Service.id == incident.affected_service_id,
+                Service.tenant_id == tenant_id,
+            )
+        ).scalar_one_or_none()
+        if svc is not None:
+            svc_name = svc.name
+
+    now = datetime.now(timezone.utc)
+    event_id = uuid.uuid4()
+    run_id = uuid.uuid4()
+
+    event_row = IncidentEvent(
+        id=event_id,
+        tenant_id=tenant_id,
+        incident_id=inc_uuid,
+        source="manual",
+        raw_payload={
+            "trigger": "reinvestigate",
+            "requested_by": user.user_id,
+            "incident_id": str(inc_uuid),
+        },
+        occurred_at=now,
+    )
+    agent_run = AgentRun(
+        id=run_id,
+        tenant_id=tenant_id,
+        incident_id=inc_uuid,
+        trigger_type="manual_reinvestigate",
+        status="queued",
+        started_at=now,
+    )
+    db.add(event_row)
+    db.add(agent_run)
+    db.flush()
+
+    write_audit_event(
+        db,
+        actor=actor,
+        tenant_id=tenant_id,
+        action="incident.reinvestigate_queued",
+        incident_id=inc_uuid,
+        after_state={
+            "agent_run_id": str(run_id),
+            "event_id": str(event_id),
+            "trigger_type": "manual_reinvestigate",
+            "status": "queued",
+        },
+    )
+    db.commit()
+
+    if redis_client is not None:
+        publish_event(
+            redis_client,
+            event_id=str(event_id),
+            incident_id=str(inc_uuid),
+            tenant_id=str(tenant_id),
+            project_id=str(incident.project_id) if incident.project_id else None,
+            source="manual",
+            event_type="reinvestigate",
+            resource_id=svc_name or str(inc_uuid),
+            severity_hint=incident.severity or "SEV2",
+            agent_run_id=str(run_id),
+        )
+
     res = ReinvestigateResponse(
-        agent_run_id=placeholder_run_id,
+        agent_run_id=str(run_id),
         status="queued",
     ).model_dump()
     return build_response(data=res, status_code=202)
@@ -892,6 +979,31 @@ async def patch_incident(
         )
 
     before_state = _incident_to_dict(incident)
+
+    # T1 guard: a manual status change must not bypass the verification
+    # lifecycle. While a post-settle verification is pending the incident can
+    # NOT be manually resolved (the lifecycle resolves it on a passing fresh
+    # read, or routes it to manual review on exhaustion/failure — at which
+    # point no pending row exists and this guard no longer applies). Audit
+    # requirements are satisfied by the incident.updated event below.
+    if req.status == "resolved":
+        from apps.api.src.services.verification_lifecycle import pending_state_for_incident
+        pending = pending_state_for_incident(db, incident)
+        if pending is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "VERIFICATION_REQUIRED",
+                    "message": "Manual resolution is blocked while post-settle "
+                               "verification is pending for this incident; use "
+                               "POST /verification/reverify or wait for the drain",
+                    "details": {
+                        "settle_deadline": (pending.settle_deadline.isoformat()
+                                            if pending.settle_deadline else None),
+                        "attempts": pending.attempts,
+                    },
+                },
+            )
 
     # Apply permitted mutations
     if req.status:
@@ -1029,10 +1141,15 @@ async def get_evidence_chain(
                 )
             )
 
-    # 2. Fetch Context Builder Step & Raw Evidence Record
+    # 2. Fetch this incident's Context Builder step & raw evidence record.
+    # Join through AgentRun because AgentStepResult carries no incident_id.
     context_step = db.execute(
-        select(AgentStepResult).where(
+        select(AgentStepResult)
+        .join(AgentRun, AgentStepResult.agent_run_id == AgentRun.id)
+        .where(
             AgentStepResult.tenant_id == tenant_id,
+            AgentRun.tenant_id == tenant_id,
+            AgentRun.incident_id == incident.id,
             AgentStepResult.agent_name.in_(["context_builder", "node_context_builder"]),
         ).order_by(AgentStepResult.created_at.desc())
     ).scalars().first()

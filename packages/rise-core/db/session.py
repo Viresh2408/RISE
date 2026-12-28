@@ -2,9 +2,10 @@ import os
 import logging
 import uuid
 from contextlib import contextmanager
-from typing import Generator, Optional
+from typing import Any, Generator, Optional
 
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import create_engine, event, text, select
+from sqlalchemy.sql import Select
 from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.pool import StaticPool
@@ -45,6 +46,43 @@ def _init_engine() -> Engine:
                 from db.base import Base
                 import db.models  # noqa: F401 — registers all tables in Base.metadata
                 Base.metadata.create_all(bind=sqlite_engine)
+                # Additive columns for pre-existing dev DBs (migration 0010
+                # equivalent; create_all does not ALTER existing tables).
+                from sqlalchemy import inspect as _inspect, text as _text
+                _cols = {c["name"] for c in _inspect(sqlite_engine).get_columns("projects")} \
+                    if _inspect(sqlite_engine).has_table("projects") else set()
+                _missing = {
+                    "monitoring_enabled": "BOOLEAN NOT NULL DEFAULT 1",
+                    "last_commit_sha": "VARCHAR(64)",
+                    "last_scan_status": "VARCHAR(50)",
+                    "last_scan_at": "DATETIME",
+                    "last_error": "TEXT",
+                    "consecutive_failures": "INTEGER NOT NULL DEFAULT 0",
+                    "next_scan_at": "DATETIME",
+                }
+                with sqlite_engine.begin() as _conn:
+                    for _name, _ddl in _missing.items():
+                        if _name not in _cols:
+                            # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
+                            _conn.execute(_text(f"ALTER TABLE projects ADD COLUMN {_name} {_ddl}"))
+                # Migration 0011 equivalent: verification lifecycle columns for
+                # pre-existing SQLite dev databases (create_all only covers NEW
+                # tables, not ALTER on existing ones).
+                _vr_cols = {c["name"] for c in _inspect(sqlite_engine).get_columns("verification_results")} \
+                    if _inspect(sqlite_engine).has_table("verification_results") else set()
+                _vr_missing = {
+                    "lifecycle_state": "VARCHAR(50)",
+                    "fix_completed_at": "DATETIME",
+                    "commit_sha": "VARCHAR(64)",
+                    "settle_deadline": "DATETIME",
+                    "attempts": "INTEGER NOT NULL DEFAULT 1",
+                }
+                with sqlite_engine.begin() as _conn:
+                    for _name, _ddl in _vr_missing.items():
+                        if _name not in _vr_cols:
+                            # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
+                            _conn.execute(_text(
+                                f"ALTER TABLE verification_results ADD COLUMN {_name} {_ddl}"))
             except Exception as e:
                 logger.warning("Could not auto-create SQLite tables: %s", e)
             return sqlite_engine
@@ -125,3 +163,32 @@ def tenant_session(tenant_id: str, db: Optional[Session] = None) -> Generator[Se
             db.execute(
                 text("SELECT set_config('app.current_tenant_id', '', true)"),
             )
+
+
+@contextmanager
+def project_session(
+    tenant_id: str, project_id: str, db: Optional[Session] = None
+) -> Generator[Session, None, None]:
+    """Scope a transaction to a tenant (RLS) AND stash the project for app-layer
+    filtering. project_id is advisory metadata on session.info — tenant isolation
+    stays DB-enforced via RLS; project isolation is enforced by project_scoped_query.
+    """
+    normalized_project = str(uuid.UUID(str(project_id)))
+    with tenant_session(tenant_id, db) as session:
+        previous_project = session.info.get("project_id")
+        session.info["project_id"] = normalized_project
+        try:
+            yield session
+        finally:
+            if previous_project is None:
+                session.info.pop("project_id", None)
+            else:
+                session.info["project_id"] = previous_project
+
+
+def project_scoped_query(session: Session, model: type[Any], project_id: Any) -> Select:
+    """Build a project-scoped SELECT. Caller must already be inside tenant_session/
+    project_session so RLS scopes the tenant; this adds the project_id predicate.
+    `model` is a caller-supplied ORM class exposing a `project_id` column (typed
+    `type[Any]` so the column attribute is accessible on the dynamic class)."""
+    return select(model).where(model.project_id == project_id)

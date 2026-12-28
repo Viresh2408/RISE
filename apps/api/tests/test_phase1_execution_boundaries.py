@@ -26,6 +26,29 @@ from mcp_client.lock import ResourceLockManager, ResourceLockedException, Resour
 SECRET = "test-supabase-secret-rise-unit-tests"
 ACTOR_ID = uuid.uuid5(uuid.NAMESPACE_URL, "phase1-approver")
 
+# WS-4a grounded fixture: approve fixtures must carry a resolvable target file
+# or the endpoint honestly returns 409 MANUAL_PLAN_REQUIRED before reaching
+# the lock/audit/anchor paths these tests exercise. The resource-lock test
+# below locks this exact file, so the target must match.
+_GROUNDED_FILE = "packages/rise-core/db/session.py"
+_GROUNDED_DIFF = """@@ -1,3 +1,3 @@
+ line one
+-old line
++new line
+ line three
+"""
+
+
+def _grounded_plan() -> dict:
+    return {
+        "action_type": "code_fix_pr",
+        "action_steps": [{"tool": "code_fix_pr",
+                          "params": {"file": _GROUNDED_FILE, "diff": _GROUNDED_DIFF}}],
+        "rollback_plan": [{"tool": "revert_pr",
+                           "params": {"incident_id": "x", "target_file": _GROUNDED_FILE}}],
+        "plan_rationale": "grounded fixture fix",
+    }
+
 
 @pytest.fixture
 def store():
@@ -45,7 +68,7 @@ def store():
         db.flush()
         db.add(RemediationAction(
             id=action_id, tenant_id=owner, incident_id=incident_id,
-            action_type="code_fix_pr", action_plan={"action_type": "code_fix_pr"},
+            action_type="code_fix_pr", action_plan=_grounded_plan(),
             risk_tier="critical", status="pending_approval",
         ))
         db.commit()
@@ -297,7 +320,7 @@ def test_decision_audit_failure_rolls_back_status_plan_and_request(store, operat
     with sessions() as db:
         persisted = db.get(RemediationAction, action)
         assert persisted.status == "pending_approval"
-        assert persisted.action_plan == {"action_type": "code_fix_pr"}
+        assert persisted.action_plan == _grounded_plan()
         assert db.execute(select(Approval)).scalars().all() == []
 
 

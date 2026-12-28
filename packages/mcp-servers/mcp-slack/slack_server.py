@@ -66,6 +66,28 @@ def format_slack_approval_card(state: Dict[str, Any]) -> Dict[str, Any]:
     risk_tier = state.get("risk_tier") or decision.get("risk_tier") or "high"
     sla_minutes = state.get("sla_minutes", 15)
 
+    # ChatOps approval binding (ADR-005): embed action id + exact plan hash so the
+    # webhook can delegate to the persisted Approval path. Fall back to the legacy
+    # ``decision:incident`` value when the anchor is not yet known.
+    action_id = (
+        state.get("action_id")
+        or action_plan.get("action_id")
+        or (decision.get("action_plan") or {}).get("action_id")
+        or ""
+    )
+    plan_hash = (
+        state.get("approved_plan_hash")
+        or state.get("plan_hash")
+        or action_plan.get("plan_hash")
+        or (decision.get("action_plan") or {}).get("plan_hash")
+        or ""
+    )
+
+    def _decision_value(decision_name: str) -> str:
+        if action_id and plan_hash:
+            return f"{decision_name}:{incident_id}:{action_id}:{plan_hash}"
+        return f"{decision_name}:{incident_id}"
+
     header_text = f"*Incident {incident_id} — {severity} — Approval Needed*"
     rc_text = f"*Root Cause* ({confidence}% confidence): {cause_summary}"
     impact_text = f"*Impact*: {blast_radius_str} · Est. {users_affected} users"
@@ -98,26 +120,26 @@ def format_slack_approval_card(state: Dict[str, Any]) -> Dict[str, Any]:
                     "type": "button",
                     "text": {"type": "plain_text", "text": "Approve"},
                     "style": "primary",
-                    "value": f"approve:{incident_id}",
+                    "value": _decision_value("approve"),
                     "action_id": "approve_action",
                 },
                 {
                     "type": "button",
                     "text": {"type": "plain_text", "text": "Reject"},
                     "style": "danger",
-                    "value": f"reject:{incident_id}",
+                    "value": _decision_value("reject"),
                     "action_id": "reject_action",
                 },
                 {
                     "type": "button",
                     "text": {"type": "plain_text", "text": "Modify"},
-                    "value": f"modify:{incident_id}",
+                    "value": _decision_value("modify"),
                     "action_id": "modify_action",
                 },
                 {
                     "type": "button",
                     "text": {"type": "plain_text", "text": "View Full Details"},
-                    "value": f"view_details:{incident_id}",
+                    "value": _decision_value("view_details"),
                     "action_id": "view_details_action",
                 },
             ],
@@ -144,6 +166,8 @@ def format_slack_approval_card(state: Dict[str, Any]) -> Dict[str, Any]:
         "rollback_plan_formatted": rollback_plan_formatted,
         "risk_tier": risk_tier,
         "sla_minutes": sla_minutes,
+        "action_id": action_id,
+        "plan_hash": plan_hash,
     }
 
 

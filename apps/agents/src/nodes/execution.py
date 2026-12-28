@@ -11,6 +11,7 @@ Enforces:
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any, Dict, Optional
 
 from mcp_client.gateway import MCPGateway
@@ -19,6 +20,104 @@ from mcp_client.lock import ResourceLockManager, ResourceLockedException, Resour
 from schemas.agent_state import ActionPlan, ExecutionLog
 
 logger = logging.getLogger(__name__)
+
+
+def _live_post_action_metrics(
+    tenant_id: Any,
+    incident_id: Any,
+    *,
+    action_type: Optional[str] = None,
+    db_session: Any = None,
+) -> Dict[str, Any]:
+    """Build post-action metrics honestly (WS-4b/c).
+
+    Project-scoped incidents get a REAL post-fix read via the telemetry
+    poller; Prometheus unreachable yields ``{"missing_data": True}`` so the
+    verifier goes inconclusive/rollback instead of trusting a sentinel.
+    Non-project code-fix incidents remain explicitly unmeasured. The local
+    non-code-fix execution harness also reports ``unmeasured`` rather than
+    fabricating a healthy status or zero error rate, so no path can be closed
+    on a sentinel.
+    """
+    if db_session is not None and incident_id:
+        try:
+            import uuid as _uuid
+            from sqlalchemy import select as _select
+            from db.models import Incident as _Incident
+            try:
+                iid = _uuid.UUID(str(incident_id))
+            except (ValueError, TypeError):
+                iid = None
+            incident = None
+            if iid is not None:
+                incident = db_session.execute(_select(_Incident).where(
+                    _Incident.id == iid)).scalar_one_or_none()
+            if incident is not None and getattr(incident, "project_id", None):
+                from apps.agents.src.nodes.verification import select_project_health_signal
+                from apps.api.src.services.telemetry.poller import query_health, scrape_prometheus
+                from db.models import Project
+                project = db_session.execute(_select(Project).where(
+                    Project.id == incident.project_id,
+                    Project.tenant_id == getattr(incident, "tenant_id", tenant_id),
+                )).scalar_one_or_none()
+                signal = select_project_health_signal(
+                    getattr(project, "health_config", {}) if project is not None else {})
+                if signal["signal_kind"] == "availability":
+                    snapshot = query_health(
+                        incident.project_id,
+                        promql=signal["promql"],
+                        tenant_id=getattr(incident, "tenant_id", tenant_id),
+                    )
+                    if snapshot.get("status") in {"unavailable", "unknown"}:
+                        return {
+                            "missing_data": True,
+                            "reason": snapshot.get("summary", {}).get(
+                                "error", "no post-action health sample"
+                            ),
+                            "query": signal["promql"],
+                        }
+                    return {
+                        "health_status": snapshot.get("status"),
+                        "live_snapshot": True,
+                        "signal_kind": signal["signal_kind"],
+                        "query": signal["promql"],
+                        "summary": snapshot.get("summary", {}),
+                    }
+
+                data = scrape_prometheus(signal["promql"])
+                series = data.get("result", [])
+                values = [float((item.get("value") or [None, None])[1]) for item in series]
+                if not values:
+                    return {
+                        "missing_data": True,
+                        "reason": "no post-action error/health samples returned",
+                        "query": signal["promql"],
+                    }
+                worst = max(values)
+                return {
+                    "health_status": "healthy" if worst <= signal["error_threshold"] else "degraded",
+                    "live_snapshot": True,
+                    "signal_kind": signal["signal_kind"],
+                    "query": signal["promql"],
+                    "signal_values": values,
+                    "error_threshold": signal["error_threshold"],
+                }
+        except Exception as exc:
+            logger.warning("execution live metrics read failed: %s", exc)
+            return {"missing_data": True, "reason": f"live read failed: {exc}"}
+    if action_type != "code_fix_pr":
+        # Honest no-op completion: this harness path did not measure live
+        # telemetry, so it must NOT fabricate a healthy status or a zero
+        # error rate. Mark it explicitly unmeasured so the verifier goes
+        # inconclusive/rollback (never success) instead of trusting a sentinel.
+        return {
+            "unmeasured": True,
+            "reason": "no project telemetry source for this non-code-fix harness action",
+        }
+    return {
+        "unmeasured": True,
+        "reason": "no project telemetry source for this code-fix action",
+    }
 
 
 class ActionPlanChangedError(ValueError):
@@ -102,7 +201,15 @@ async def run_execution_agent(
     # un-anchored. This closes the "only enforced when a hash happens to be present"
     # gap on the canonical approval path (ADR-005); default is off, so raw/staging
     # harness callers that never had an anchor are unaffected.
-    if (state.get("require_approved_hash") or state.get("human_approval") == "approved") and not approved_hash:
+    env_name = (state.get("environment") or os.environ.get("ENVIRONMENT", "local")).lower().strip()
+    is_prod_env = env_name in ("production", "prod")
+    is_rollback = bool(state.get("is_rollback") or getattr(action_plan, "action_type", "") == "rollback")
+    requires_anchor = (
+        state.get("require_approved_hash")
+        or state.get("human_approval") == "approved"
+        or (is_prod_env and not is_rollback)
+    )
+    if requires_anchor and not approved_hash:
         err_msg = "Execution requires an approved plan hash anchor, but none was supplied"
         logger.error(err_msg)
         execution_log = ExecutionLog(
@@ -185,6 +292,21 @@ async def run_execution_agent(
                     db_session=db_session,
                 )
 
+                # A tool that reports an explicit failure or unavailable backend
+                # did not remediate anything. Never count it as a completed step
+                # (previously only GitHub tools were checked, so a no-op
+                # rollback/scale with no cluster reachable looked successful).
+                if isinstance(res, dict) and (
+                    res.get("status") in ("failed", "unavailable")
+                    or res.get("success") is False
+                ):
+                    err_msg = (
+                        res.get("error")
+                        or res.get("message")
+                        or f"Tool '{step.tool}' reported {res.get('status') or 'failure'}"
+                    )
+                    raise RuntimeError(err_msg)
+
                 # Strict validation of response payload for GitHub / PR tools
                 if step.tool in ("create_pr", "code_fix_pr", "apply_github_patch", "git_commit"):
                     if not isinstance(res, dict):
@@ -233,7 +355,9 @@ async def run_execution_agent(
                 result=result_str,
             )
             if not new_state.get("post_action_metrics"):
-                new_state["post_action_metrics"] = {"health_status": "200 OK", "error_rate": 0.0}
+                new_state["post_action_metrics"] = _live_post_action_metrics(
+                    tenant_id, incident_id, action_type=action_plan.action_type,
+                    db_session=db_session)
         elif steps_completed > 0:
             execution_log = ExecutionLog(
                 status="partial",

@@ -60,6 +60,35 @@ ignore = ["E402"]
 "apps/**/tests/**/*.py" = ["F401", "F841"]
 "packages/**/tests/**/*.py" = ["F401", "F841"]
 
+[tool.mypy]
+# No global relaxations: app/test code stays strictly checked. The ONLY
+# exemptions below are third-party/dynamic modules mypy cannot see defined:
+[[tool.mypy.overrides]]
+# - kubernetes_server/aws_server/github_server/slack_server/observability_server:
+#   name-based in-process MCP adapters resolved via runtime sys.path injection
+#   (mcp_client/gateway.py); absence is handled at runtime by the
+#   `MCP...Server = None` fallbacks, so stubs cannot exist meaningfully.
+# - pyarrow/celery/testcontainers/psycopg2/reportlab: third-party libraries
+#   without shipped type stubs in this environment.
+module = [
+    "kubernetes_server",
+    "aws_server",
+    "github_server",
+    "slack_server",
+    "observability_server",
+    "pyarrow",
+    "pyarrow.*",
+    "celery",
+    "celery.*",
+    "testcontainers",
+    "testcontainers.*",
+    "psycopg2",
+    "psycopg2.*",
+    "reportlab",
+    "reportlab.*",
+]
+ignore_missing_imports = true
+
 [build-system]
 requires = ["poetry-core>=2.0.0"]
 build-backend = "poetry.core.masonry.api"

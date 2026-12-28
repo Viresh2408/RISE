@@ -23,7 +23,14 @@ def get_qdrant_client() -> QdrantClient:
     monkey-patching env vars) call ``get_qdrant_client.cache_clear()`` first.
     """
     url = os.getenv("QDRANT_URL", "http://localhost:6333")
-    api_key = os.getenv("QDRANT_API_KEY") or None  # empty string → None
+    raw_key = (os.getenv("QDRANT_API_KEY") or "").strip()
+    # Placeholder copied from .env.example must not be sent — qdrant-client
+    # warns "Api key is used with an insecure connection" when any key is
+    # sent over plain http. Local dev runs unauthenticated, so drop it.
+    if not raw_key or raw_key.lower().startswith("your_") or raw_key.lower().endswith("_here"):
+        api_key = None
+    else:
+        api_key = raw_key
     timeout = float(os.getenv("QDRANT_TIMEOUT", "10.0"))
 
     return QdrantClient(url=url, api_key=api_key, timeout=timeout)

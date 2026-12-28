@@ -11,26 +11,27 @@
  */
 
 export const colors = {
-  // Brand
-  violetPrimary: '#4C2A85',
-  violetAccent: '#8B5CF6',
+  // Brand (Light Azure)
+  primary: '#155EEF',
+  primaryHover: '#1047C7',
+  primaryLight: '#E8F0FE',
   // Substrate / ink
-  cream: '#FAF7F2',
-  nearBlack: '#0E0B14',
-  warmGrey100: '#E8E2D9',
-  warmGrey600: '#6B6560',
-  warmGrey700: '#5A5550',
+  pageBackground: '#F8FAFC',
+  card: '#FFFFFF',
+  border: '#CBD5E1',
+  text: '#0F172A',
+  textSecondary: '#475569',
   // Human-attention
-  amberAccent: '#F5A623',
+  warning: '#B45309',
   // Severity (SEV1 = most severe)
-  sev1: '#EF4444',
-  sev2: '#F97316',
-  sev3: '#F59E0B',
-  sev4: '#64748B',
+  sev1: '#B42318',
+  sev2: '#B45309',
+  sev3: '#0369A1',
+  sev4: '#475569',
   // Semantic status
-  statusApproved: '#22C55E',
-  statusPending: '#F59E0B',
-  statusRejected: '#EF4444',
+  statusApproved: '#15803D',
+  statusPending: '#B45309',
+  statusRejected: '#B42318',
 } as const;
 
 export const spacing = {
@@ -44,15 +45,15 @@ export const spacing = {
 } as const;
 
 /**
- * Violet-tinted "Midnight" substrate ladder. Higher index sits closer to the
- * viewer and pairs with a higher `elevation` level.
+ * Light Azure substrate ladder. Higher index sits closer to the viewer and
+ * pairs with a higher `elevation` level.
  */
 export const surfaces = {
-  base: '#0E0B14',
-  raised1: '#151121',
-  raised2: '#1B1630',
-  raised3: '#221B3C',
-  raised4: '#2A2249',
+  base: '#F8FAFC',
+  raised1: '#FFFFFF',
+  raised2: '#E8F0FE',
+  raised3: '#E2E8F0',
+  raised4: '#CBD5E1',
 } as const;
 
 /**
@@ -94,9 +95,9 @@ export const motion = {
 } as const;
 
 export const borders = {
-  subtle: 'rgba(204, 195, 210, 0.08)',
-  DEFAULT: 'rgba(204, 195, 210, 0.12)',
-  strong: 'rgba(139, 92, 246, 0.5)',
+  subtle: 'rgba(15, 23, 42, 0.06)',
+  DEFAULT: 'rgba(15, 23, 42, 0.12)',
+  strong: 'rgba(21, 94, 239, 0.5)',
 } as const;
 
 /**

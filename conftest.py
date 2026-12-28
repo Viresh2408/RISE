@@ -6,6 +6,12 @@ os.environ.setdefault("SLACK_SIGNING_SECRET", "test-slack-signing-secret")
 os.environ.setdefault("GITHUB_WEBHOOK_SECRET", "test-github-secret")
 os.environ.setdefault("ALERTMANAGER_WEBHOOK_SECRET", "test-alertmanager-secret")
 os.environ.setdefault("ENVIRONMENT", "test")
+# Hermeticity: importing the app (github_service/main.py) runs load_dotenv,
+# which hydrates the DEVELOPER-LOCAL .env into os.environ. RISE_TEST_MODE=1
+# there is intentional for local dev servers only — unit tests must default
+# to the production-safe stance and prove the bypass is OFF (scripts/
+# run_unit_tests.py and CI set the same value explicitly).
+os.environ.setdefault("RISE_TEST_MODE", "0")
 
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID

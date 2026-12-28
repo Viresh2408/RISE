@@ -1,34 +1,60 @@
-# syntax=docker/dockerfile:1.7
-# RISE dashboard (Next.js 15, App Router) image.  Build context MUST be the
-# repo root (pnpm workspace):  docker build -f apps/dashboard/Dockerfile -t rise-dashboard .
-# Uses Next standalone output (next.config.js: output:'standalone').
+# Dashboard Dockerfile — standalone Next.js server container
+# next.config.js sets output:'standalone', so this produces a minimal Node.js
+# image (no dev dependencies) using the .next/standalone server bundle.
+#
+# Build from the monorepo root:
+#   docker build -f apps/dashboard/Dockerfile -t rise-dashboard .
 
-# --- Builder: install the pnpm workspace and build the dashboard ---
 FROM node:22-alpine AS builder
-RUN corepack enable
+
 WORKDIR /app
-# Copy the whole workspace (node_modules/.next are excluded via .dockerignore)
-# so pnpm resolves the dashboard's workspace dependencies.
+
+# Install pnpm
+RUN corepack enable && corepack prepare pnpm@latest --activate
+
+# Copy workspace manifests first (better layer caching)
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/dashboard/package.json ./apps/dashboard/
+
+# Install only dashboard dependencies
+RUN pnpm install --frozen-lockfile --filter rise-dashboard
+
+# Copy dashboard source
+COPY apps/dashboard ./apps/dashboard
+# next.config.js needs __dirname resolved at the workspace root level
 COPY . .
-RUN pnpm install --frozen-lockfile
+
+# Build-time public configuration (required for non-localhost deployments;
+# next.config.js rewrites /api/v1/* using NEXT_PUBLIC_API_URL at build time).
+ARG NEXT_PUBLIC_API_URL=http://localhost:8000
+ARG NEXT_PUBLIC_SUPABASE_URL=
+ARG NEXT_PUBLIC_SUPABASE_ANON_KEY=
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL
+ENV NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY
+
+# Build — produces .next/standalone
 RUN pnpm --filter rise-dashboard build
 
-# --- Runtime: minimal standalone server ---
+# Production stage — only the standalone bundle + public assets
 FROM node:22-alpine AS runner
+
 WORKDIR /app
-ENV NODE_ENV=production \
-    PORT=3000 \
-    HOSTNAME=0.0.0.0
-RUN addgroup -S nodejs && adduser -S nextjs -G nodejs
-# Standalone bundle. With outputFileTracingRoot pinned to the app dir
-# (next.config.js), Next emits a FLAT layout: server.js and its .next/ live at
-# the standalone root, so we copy the bundle to /app and static into /app/.next.
-COPY --from=builder --chown=nextjs:nodejs /app/apps/dashboard/.next/standalone ./
-COPY --from=builder --chown=nextjs:nodejs /app/apps/dashboard/.next/static ./.next/static
-# NOTE: apps/dashboard/public/ does not exist yet; add a COPY for it here if
-# static assets are introduced.
+
+ENV NODE_ENV=production
+ENV PORT=3000
+
+# Non-root user
+RUN addgroup --system --gid 1001 nodejs && \
+    adduser --system --uid 1001 nextjs
+
+COPY --from=builder /app/apps/dashboard/.next/standalone ./
+COPY --from=builder /app/apps/dashboard/.next/static ./apps/dashboard/.next/static
+COPY --from=builder /app/apps/dashboard/public ./apps/dashboard/public
+
+RUN chown -R nextjs:nodejs /app
 USER nextjs
+
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD wget -q --spider http://127.0.0.1:3000/ || exit 1
-CMD ["node", "server.js"]
+
+CMD ["node", "apps/dashboard/server.js"]

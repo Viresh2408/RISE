@@ -32,6 +32,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from db.models import (
+    AgentRun,
     AgentStepResult,
     Approval,
     AuditEvent,
@@ -112,7 +113,7 @@ def build_incident_report_data(
         )
     ).scalars().first()
 
-    blast_radius_services = []
+    blast_radius_services: list[str] = []
     estimated_users = 0
     business_notes = ""
     risk_score = 0
@@ -229,10 +230,16 @@ def build_incident_report_data(
             "hash": evt.hash[:16] + "..." if evt.hash else None,
         })
 
-    # Agent Step Results (Provenance details)
+    # Agent Step Results for THIS incident (Provenance details). Join through
+    # AgentRun — AgentStepResult has no incident_id — so a report never includes
+    # another incident's steps from the same tenant.
     agent_steps = db.execute(
-        select(AgentStepResult).where(
+        select(AgentStepResult)
+        .join(AgentRun, AgentStepResult.agent_run_id == AgentRun.id)
+        .where(
             AgentStepResult.tenant_id == tenant_id,
+            AgentRun.tenant_id == tenant_id,
+            AgentRun.incident_id == incident.id,
         ).order_by(AgentStepResult.created_at.asc())
     ).scalars().all()
 

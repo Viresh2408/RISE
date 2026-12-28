@@ -1,0 +1,4 @@
+# Never installed; exists only as a scanner fixture (SCA negative test).
+# Pinned to recent patched releases.
+requests==2.32.5
+flask==3.1.2

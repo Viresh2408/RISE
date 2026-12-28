@@ -35,7 +35,7 @@ os.environ.setdefault("SUPABASE_JWT_SECRET", "test-supabase-secret-rise-unit-tes
 os.environ.setdefault("SLACK_SIGNING_SECRET", "test-slack-signing-secret")
 
 from db.base import Base
-from db.models import Incident
+from db.models import Incident, IntegrationConfig, Tenant
 from apps.api.src.deps.db import get_db
 from apps.api.src.deps.redis import get_redis_client
 from apps.api.src.services.ingestion.signature_verifier import FakeVerifier, get_slack_verifier
@@ -66,6 +66,8 @@ TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engin
 Base.metadata.create_all(bind=engine)
 
 TENANT_ID = uuid.UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+SLACK_TEAM_ID = "T-RISE-TEST"
+SLACK_USER_ID = "U-RISE-TEST"
 redis_mock = MagicMock()
 redis_mock.get.return_value = None
 redis_mock.set.return_value = True
@@ -105,6 +107,28 @@ def setup_function():
     with TestingSessionLocal() as db:
         db.query(Incident).delete()
         db.commit()
+        # Provision the Slack workspace -> tenant binding so slash commands can
+        # resolve (and be scoped to) this tenant.
+        if db.get(Tenant, TENANT_ID) is None:
+            db.add(Tenant(id=TENANT_ID, name="Slack Tenant"))
+            db.flush()
+        existing = (
+            db.query(IntegrationConfig)
+            .filter_by(type="slack", credential_ref=SLACK_TEAM_ID)
+            .first()
+        )
+        if existing is None:
+            db.add(
+                IntegrationConfig(
+                    id=uuid.uuid4(),
+                    tenant_id=TENANT_ID,
+                    type="slack",
+                    status="connected",
+                    credential_ref=SLACK_TEAM_ID,
+                    scopes={},
+                )
+            )
+        db.commit()
 
 
 # =============================================================================
@@ -126,7 +150,10 @@ def test_slash_command_rise_status_returns_live_incident_data():
         db.add(inc)
         db.commit()
 
-    body = f"command=%2Frise&text=status+{inc_id}"
+    body = (
+        f"command=%2Frise&text=status+{inc_id}"
+        f"&team_id={SLACK_TEAM_ID}&user_id={SLACK_USER_ID}"
+    )
     resp = client.post(
         "/api/v1/webhooks/slack",
         content=body.encode(),
@@ -144,7 +171,10 @@ def test_slash_command_rise_status_returns_live_incident_data():
 
 def test_slash_command_rise_status_non_existent_id():
     """/rise status <invalid_id> returns 200 with clear NOT_FOUND message."""
-    body = "command=%2Frise&text=status+non-existent-123"
+    body = (
+        "command=%2Frise&text=status+non-existent-123"
+        f"&team_id={SLACK_TEAM_ID}&user_id={SLACK_USER_ID}"
+    )
     resp = client.post(
         "/api/v1/webhooks/slack",
         content=body.encode(),
@@ -155,6 +185,50 @@ def test_slash_command_rise_status_non_existent_id():
     data = resp.json()["data"]
     assert data["error"] == "NOT_FOUND"
     assert "not found" in data["text"]
+
+
+def test_slash_command_status_is_tenant_scoped():
+    """/rise status from tenant B must not see tenant A's incident (by id or title)."""
+    inc_id = uuid.uuid4()
+    with TestingSessionLocal() as db:
+        db.add(
+            Incident(
+                id=inc_id,
+                tenant_id=TENANT_ID,
+                title="Tenant A secret incident",
+                description="must not leak",
+                status="open",
+                severity="SEV1",
+            )
+        )
+        other_tenant = uuid.uuid4()
+        db.add(Tenant(id=other_tenant, name="Other Tenant"))
+        db.flush()
+        db.add(
+            IntegrationConfig(
+                id=uuid.uuid4(),
+                tenant_id=other_tenant,
+                type="slack",
+                status="connected",
+                credential_ref="T-OTHER-TEAM",
+                scopes={},
+            )
+        )
+        db.commit()
+
+    for query in (str(inc_id), "Tenant"):
+        body = (
+            f"command=%2Frise&text=status+{query}"
+            "&team_id=T-OTHER-TEAM&user_id=U-OTHER"
+        )
+        resp = client.post(
+            "/api/v1/webhooks/slack",
+            content=body.encode(),
+            headers={"content-type": "application/x-www-form-urlencoded"},
+        )
+        assert resp.status_code == 200
+        data = resp.json()["data"]
+        assert data["error"] == "NOT_FOUND"
 
 
 # =============================================================================

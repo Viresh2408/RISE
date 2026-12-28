@@ -37,10 +37,18 @@ spec:
           envFrom:
             - configMapRef:
                 name: rise-api-config
+          # The rise-api-worker Deployment owns stream:events consumption.
+          env:
+            - name: EVENT_CONSUMER_ENABLED
+              value: "0"
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           resources:
             requests:
               cpu: "250m"
@@ -64,3 +72,6 @@ spec:
             periodSeconds: 5
             timeoutSeconds: 3
             failureThreshold: 3
+      volumes:
+        - name: tmp
+          emptyDir: {}

@@ -153,18 +153,18 @@ export default function IncidentsDashboard() {
   });
 
   return (
-    <div className="min-h-screen bg-[#0E0B14] text-[#FAF7F2]">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
       <Navbar realtimeConnected={realtimeConnected} />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
         {/* Header Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h1 className={tx('incidentTitle', 'text-[#FAF7F2] flex items-center gap-3')}>
-              <ShieldAlert className="w-7 h-7 text-[#8B5CF6]" />
+            <h1 className={tx('incidentTitle', 'text-[#0F172A] flex items-center gap-3')}>
+              <ShieldAlert className="w-7 h-7 text-[#155EEF]" />
               <span>Active Incidents Console</span>
             </h1>
-            <p className={tx('cardMeta', 'text-[#6B6560] mt-1 font-mono')}>
+            <p className={tx('cardMeta', 'text-[#475569] mt-1 font-mono')}>
               Real-time multi-agent triage, RCA evidence, and approval controls
             </p>
           </div>
@@ -172,7 +172,7 @@ export default function IncidentsDashboard() {
           <div className="flex items-center gap-3">
             <button
               onClick={() => fetchIncidents()}
-              className="inline-flex items-center gap-2 rounded-lg border border-[#E8E2D9]/15 bg-[#151121] px-4 py-2 text-xs font-semibold text-[#E8E2D9] hover:bg-[#E8E2D9]/10 transition-colors"
+              className="inline-flex items-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#475569] hover:bg-[#E2E8F0] transition-colors"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>Refresh</span>
@@ -181,7 +181,7 @@ export default function IncidentsDashboard() {
             {canCreate && (
               <button
                 onClick={() => { setCreateError(null); setShowCreateModal(true); }}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#8B5CF6] px-4 py-2 text-xs font-semibold text-[#FAF7F2] hover:bg-[#8B5CF6]/90 transition-colors shadow-md"
+                className="inline-flex items-center gap-2 rounded-lg bg-[#155EEF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1047C7] transition-colors shadow-md"
               >
                 <Plus className="w-4 h-4" />
                 <span>Trigger Incident</span>
@@ -191,14 +191,14 @@ export default function IncidentsDashboard() {
         </div>
 
         {errorMsg && (
-          <div className="flex items-center gap-3 rounded-xl border border-[#EF4444]/30 bg-[#EF4444]/10 p-4 text-[#EF4444] text-xs font-mono">
+          <div className="flex items-center gap-3 rounded-xl border border-[#B42318] bg-[#FEE4E2] p-4 text-[#B42318] text-xs font-mono">
             <AlertCircle className="w-5 h-5 flex-shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
 
         {/* Filter Bar & Search */}
-        <div className="rounded-xl border border-[#E8E2D9]/15 bg-[#151121] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="rounded-xl border border-[#CBD5E1] bg-white p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
           {/* Status Tabs */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-2 md:pb-0 scrollbar-none">
             {STATUS_TABS.map((tab) => (
@@ -209,8 +209,8 @@ export default function IncidentsDashboard() {
                   'filterTab'
                 )} ${
                   statusFilter === tab.id
-                    ? 'bg-[#8B5CF6] text-[#FAF7F2] font-semibold'
-                    : 'text-[#6B6560] hover:text-[#FAF7F2] hover:bg-[#E8E2D9]/5'
+                    ? 'bg-[#155EEF] text-white font-semibold'
+                    : 'text-[#475569] hover:text-[#0F172A] hover:bg-[#F1F5F9]'
                 }`}
               >
                 {tab.label}
@@ -223,7 +223,7 @@ export default function IncidentsDashboard() {
             <select
               value={severityFilter}
               onChange={(e) => setSeverityFilter(e.target.value)}
-              className="rounded-lg border border-[#E8E2D9]/15 bg-[#0E0B14] px-3 py-1.5 text-xs text-[#E8E2D9] focus:border-[#8B5CF6] focus:outline-none"
+              className="rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-1.5 text-xs text-[#475569] focus:border-[#155EEF] focus:outline-none"
             >
               <option value="all">All Severities</option>
               <option value="SEV1">SEV1 - Critical</option>
@@ -233,13 +233,13 @@ export default function IncidentsDashboard() {
             </select>
 
             <div className="relative flex-1 md:w-64">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#6B6560]" />
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#475569]" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search service, title..."
-                className="w-full rounded-lg border border-[#E8E2D9]/15 bg-[#0E0B14] pl-9 pr-3 py-1.5 text-xs text-[#FAF7F2] placeholder-[#6B6560] focus:border-[#8B5CF6] focus:outline-none"
+                className="w-full rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] pl-9 pr-3 py-1.5 text-xs text-[#0F172A] placeholder-[#94A3B8] focus:border-[#155EEF] focus:outline-none"
               />
             </div>
           </div>
@@ -283,14 +283,14 @@ export default function IncidentsDashboard() {
       {/* Manual Trigger Modal */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="w-full max-w-lg rounded-xl border border-[#E8E2D9]/20 bg-[#151121] p-6 shadow-2xl space-y-6">
-            <div className="flex items-center justify-between border-b border-[#E8E2D9]/10 pb-4">
-              <h3 className={tx('sectionHeader', 'text-[#FAF7F2] normal-case text-lg font-semibold')}>
+          <div className="w-full max-w-lg rounded-xl border border-[#CBD5E1] bg-white p-6 shadow-2xl space-y-6">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-4">
+              <h3 className={tx('sectionHeader', 'text-[#0F172A] normal-case text-lg font-semibold')}>
                 Trigger Manual Incident Pipeline
               </h3>
               <button
                 onClick={() => { setCreateError(null); setShowCreateModal(false); }}
-                className="text-[#6B6560] hover:text-[#FAF7F2]"
+                className="text-[#475569] hover:text-[#0F172A]"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -298,35 +298,35 @@ export default function IncidentsDashboard() {
 
             <form onSubmit={handleCreateIncidentSubmit} className="space-y-4">
               <div className="space-y-1.5">
-                <label className={tx('formLabel', 'text-[#6B6560]')}>Incident Title</label>
+                <label className={tx('formLabel', 'text-[#475569]')}>Incident Title</label>
                 <input
                   type="text"
                   required
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
                   placeholder="e.g. API Gateway High Error Rate"
-                  className="w-full rounded-lg border border-[#E8E2D9]/15 bg-[#0E0B14] px-3.5 py-2 text-sm text-[#FAF7F2] focus:border-[#8B5CF6] focus:outline-none"
+                  className="w-full rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#155EEF] focus:outline-none"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className={tx('formLabel', 'text-[#6B6560]')}>Affected Service</label>
+                <label className={tx('formLabel', 'text-[#475569]')}>Affected Service</label>
                 <input
                   type="text"
                   required
                   value={newService}
                   onChange={(e) => setNewService(e.target.value)}
                   placeholder="e.g. auth-service"
-                  className="w-full rounded-lg border border-[#E8E2D9]/15 bg-[#0E0B14] px-3.5 py-2 text-sm text-[#FAF7F2] focus:border-[#8B5CF6] focus:outline-none"
+                  className="w-full rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#155EEF] focus:outline-none"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className={tx('formLabel', 'text-[#6B6560]')}>Severity Level</label>
+                <label className={tx('formLabel', 'text-[#475569]')}>Severity Level</label>
                 <select
                   value={newSeverity}
                   onChange={(e) => setNewSeverity(e.target.value as SeverityLevel)}
-                  className="w-full rounded-lg border border-[#E8E2D9]/15 bg-[#0E0B14] px-3.5 py-2 text-sm text-[#FAF7F2] focus:border-[#8B5CF6] focus:outline-none"
+                  className="w-full rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#155EEF] focus:outline-none"
                 >
                   <option value="SEV1">SEV1 - Critical (Outage)</option>
                   <option value="SEV2">SEV2 - High (Degraded)</option>
@@ -336,35 +336,35 @@ export default function IncidentsDashboard() {
               </div>
 
               <div className="space-y-1.5">
-                <label className={tx('formLabel', 'text-[#6B6560]')}>Description & Log Context</label>
+                <label className={tx('formLabel', 'text-[#475569]')}>Description & Log Context</label>
                 <textarea
                   rows={3}
                   value={newDesc}
                   onChange={(e) => setNewDesc(e.target.value)}
                   placeholder="Provide initial error logs or context..."
-                  className="w-full rounded-lg border border-[#E8E2D9]/15 bg-[#0E0B14] px-3.5 py-2 text-sm text-[#FAF7F2] focus:border-[#8B5CF6] focus:outline-none"
+                  className="w-full rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#155EEF] focus:outline-none"
                 />
               </div>
 
               {createError && (
-                <div className="flex items-start gap-2 rounded-lg border border-[#EF4444]/30 bg-[#EF4444]/10 p-3 text-xs font-mono text-[#EF4444]">
+                <div className="flex items-start gap-2 rounded-lg border border-[#B42318] bg-[#FEE4E2] p-3 text-xs font-mono text-[#B42318]">
                   <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                   <span>{createError}</span>
                 </div>
               )}
 
-              <div className="flex justify-end gap-3 pt-4 border-t border-[#E8E2D9]/10">
+              <div className="flex justify-end gap-3 pt-4 border-t border-[#E2E8F0]">
                 <button
                   type="button"
                   onClick={() => { setCreateError(null); setShowCreateModal(false); }}
-                  className="rounded-lg border border-[#E8E2D9]/15 bg-transparent px-4 py-2 text-xs font-semibold text-[#E8E2D9] hover:bg-[#E8E2D9]/5"
+                  className="rounded-lg border border-[#CBD5E1] bg-transparent px-4 py-2 text-xs font-semibold text-[#475569] hover:bg-[#F1F5F9]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={creating}
-                  className="rounded-lg bg-[#8B5CF6] px-5 py-2 text-xs font-semibold text-[#FAF7F2] hover:bg-[#8B5CF6]/90 disabled:opacity-50"
+                  className="rounded-lg bg-[#155EEF] px-5 py-2 text-xs font-semibold text-white hover:bg-[#1047C7] disabled:opacity-50"
                 >
                   {creating ? 'Dispatching Agent...' : 'Dispatch Agent'}
                 </button>

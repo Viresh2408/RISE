@@ -203,6 +203,39 @@ def test_create_incident_writes_single_audit_event_and_flags_auto_created_servic
     db.close()
 
 
+def test_create_incident_binds_single_tenant_project():
+    """A single-project tenant's manual incident (and its service) get the project."""
+    from db.models import Project
+
+    other_tenant = uuid.uuid4()
+    other_user = uuid.uuid4()
+    project_id = uuid.uuid4()
+    db = TestingSessionLocal()
+    db.add(Tenant(id=other_tenant, name="Project Tenant"))
+    db.add(User(id=other_user, tenant_id=other_tenant, email="engineer@test.com", role="engineer"))
+    db.add(Project(id=project_id, tenant_id=other_tenant, name="Solo", environment="production"))
+    db.commit()
+    db.close()
+
+    payload = {
+        "title": "Manual incident",
+        "description": "created by a human",
+        "severity": "SEV3",
+        "affected_service": "manual-svc",
+    }
+    headers = {"Authorization": f"Bearer {_make_token('engineer', tenant_id=str(other_tenant), user_id=str(other_user))}"}
+    resp = client.post("/api/v1/incidents", headers=headers, json=payload)
+    assert resp.status_code == 201, resp.text
+    incident_id = resp.json()["data"]["id"]
+
+    db = TestingSessionLocal()
+    incident = db.execute(select(Incident).where(Incident.id == uuid.UUID(incident_id))).scalar_one()
+    assert incident.project_id == project_id
+    svc = db.execute(select(Service).where(Service.id == incident.affected_service_id)).scalar_one()
+    assert svc.project_id == project_id
+    db.close()
+
+
 def test_patch_incident_writes_single_audit_event_with_before_and_after_state():
     headers_eng = {"Authorization": f"Bearer {_make_token('engineer')}"}
     headers_app = {"Authorization": f"Bearer {_make_token('approver')}"}

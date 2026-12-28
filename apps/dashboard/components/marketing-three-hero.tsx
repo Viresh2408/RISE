@@ -51,8 +51,8 @@ function NetworkNodes({ mousePos }: { mousePos: { x: number; y: number } }) {
         <mesh key={i} position={pos}>
           <sphereGeometry args={[0.22, 24, 24]} />
           <meshStandardMaterial
-            color="#8B5CF6"
-            emissive="#4C2A85"
+            color="#155EEF"
+            emissive="#1047C7"
             emissiveIntensity={0.8}
             roughness={0.2}
             metalness={0.8}
@@ -65,7 +65,7 @@ function NetworkNodes({ mousePos }: { mousePos: { x: number; y: number } }) {
         <Line
           key={i}
           points={[p1, p2]}
-          color="#8B5CF6"
+          color="#155EEF"
           transparent
           opacity={0.35}
           lineWidth={1.5}
@@ -98,22 +98,22 @@ export function MarketingThreeHero() {
 
   if (!mounted) {
     return (
-      <div className="w-full h-full flex items-center justify-center bg-[#0E0B14] rounded-xl border border-[#E8E2D9]/10">
-        <div className="w-40 h-40 rounded-full bg-gradient-to-tr from-[#4C2A85] to-[#8B5CF6] opacity-30 blur-2xl animate-pulse" />
+      <div className="w-full h-full flex items-center justify-center bg-[#F8FAFC] rounded-xl border border-[#E2E8F0]">
+        <div className="w-40 h-40 rounded-full bg-gradient-to-tr from-[#1047C7] to-[#155EEF] opacity-30 blur-2xl animate-pulse" />
       </div>
     );
   }
 
   return (
-    <div className="w-full h-full relative rounded-xl overflow-hidden bg-[#0E0B14] border border-[#E8E2D9]/10 shadow-2xl">
+    <div className="w-full h-full relative rounded-xl overflow-hidden bg-[#F8FAFC] border border-[#E2E8F0] shadow-2xl">
       <Canvas
         camera={{ position: [0, 0, 9], fov: 60 }}
         dpr={reducedMotion ? 1 : [1, 2]}
         gl={{ alpha: true, antialias: true }}
       >
         <ambientLight intensity={1.2} />
-        <pointLight position={[10, 10, 10]} color="#8B5CF6" intensity={2} />
-        <pointLight position={[-10, -10, -5]} color="#F5A623" intensity={1} />
+        <pointLight position={[10, 10, 10]} color="#155EEF" intensity={2} />
+        <pointLight position={[-10, -10, -5]} color="#B45309" intensity={1} />
         <NetworkNodes mousePos={reducedMotion ? { x: 0, y: 0 } : mousePos} />
       </Canvas>
     </div>

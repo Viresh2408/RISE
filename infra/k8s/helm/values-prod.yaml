@@ -3,8 +3,11 @@ environment: production
 
 replicaCount: 5
 
+# Traffic-splitting requires a `track=canary` Deployment that this chart does
+# not ship yet; leave disabled so the canary Service/Ingress are not created
+# without endpoints. The deploy workflow rolls out stable with `--atomic`.
 canary:
-  enabled: true
+  enabled: false
   weight: 10
   soakPeriodMinutes: 30
   autoPromote: true
@@ -32,3 +35,33 @@ secrets:
 monitoring:
   enabled: true
   prometheusServiceMonitor: true
+
+worker:
+  enabled: true
+  replicaCount: 2
+  metrics:
+    enabled: true
+    port: 9100
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: 2000m
+      memory: 2048Mi
+
+dashboard:
+  enabled: true
+  replicaCount: 2
+  image:
+    repository: ghcr.io/rise/rise-dashboard
+    tag: latest
+    pullPolicy: IfNotPresent
+  apiUrl: "https://api.rise.internal"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi

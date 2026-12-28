@@ -105,7 +105,7 @@ CONTEXT_BUILDER_SYSTEM_PROMPT: str = _SYSTEM_PROMPT_TEMPLATE.format(
 
 
 def _get_default_timeout() -> float:
-    return float(os.getenv("FETCH_TIMEOUT_S", "0.1"))
+    return float(os.getenv("FETCH_TIMEOUT_S", "5.0"))
 
 
 # ---------------------------------------------------------------------------
@@ -183,6 +183,7 @@ def fetch_prometheus_metrics(
 def fetch_github_deploys(
     resource_id: str,
     *,
+    repo: Optional[str] = None,
     github_url: Optional[str] = None,
     github_token: Optional[str] = None,
     timeout_s: Optional[float] = None,
@@ -197,12 +198,26 @@ def fetch_github_deploys(
     effective_timeout = timeout_s if timeout_s is not None else _get_default_timeout()
     base_url = github_url or os.environ.get("GITHUB_API_URL", "https://api.github.com")
     token = github_token or os.getenv("GITHUB_READ_TOKEN") or os.getenv("GITHUB_TOKEN")
+    # Placeholder values copied from .env.example must never be sent to GitHub —
+    # they guarantee a 401 and pollute logs. Treat them as unconfigured.
+    if token and (token.startswith("your_") or token.endswith("_here") or token == "owner/repo-name"):
+        token = None
 
     headers = {"Accept": "application/vnd.github.v3+json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
 
-    repo = os.getenv("GITHUB_REPO", f"org/{resource_id}")
+    # Never fabricate a repo slug from the incident resource_id (e.g. "org/shop"
+    # 404s). GITHUB_REPO must be explicitly configured; otherwise report the
+    # source as honestly missing instead of querying a non-existent repo.
+    repo = (repo or os.getenv("GITHUB_REPO") or "").strip()
+    if not repo or repo.startswith("your_") or repo in {"owner/repo-name", "org/shop"} or repo.startswith("org/"):
+        logger.warning(
+            "GitHub source skipped: GITHUB_REPO not configured "
+            "(resource_id=%s). Set GITHUB_REPO=owner/repo to enable deploy history.",
+            resource_id,
+        )
+        return "Source unavailable: GITHUB_REPO not configured", True
     endpoint = f"{str(base_url).rstrip('/')}/repos/{repo}/commits"
 
     try:
@@ -343,9 +358,14 @@ async def run_context_builder_agent(
     if prom_missing:
         missing_sources.append("prometheus")
 
-    # 3. Fetch GitHub deploys
+    # 3. Fetch GitHub deploys (prefer the incident project's connected repo)
     _gh_fn = github_fetcher or fetch_github_deploys
-    retrieved_deploys, gh_missing = _gh_fn(resource_id)
+    _repo_owner = (state.get("repo_owner") or "").strip()
+    _repo_name = (state.get("repo_name") or "").strip()
+    if github_fetcher is None and _repo_owner and _repo_name:
+        retrieved_deploys, gh_missing = _gh_fn(resource_id, repo=f"{_repo_owner}/{_repo_name}")
+    else:
+        retrieved_deploys, gh_missing = _gh_fn(resource_id)
     if gh_missing:
         missing_sources.append("github")
 

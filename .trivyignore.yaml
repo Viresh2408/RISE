@@ -1,0 +1,166 @@
+# Time-boxed dependency CVE risk acceptance - see docs/reports/phase5-dependency-risk-acceptance.md
+# Named owner: Viresh2408 | Expires: 2027-01-31 | Re-review required before expiry.
+# Waivers apply only to findings in the Phase 5 lockfile scan; new CRITICAL/HIGH findings are not covered.
+vulnerabilities:
+  - id: CVE-2024-34351
+    expired_at: 2027-01-31
+  - id: CVE-2024-46982
+    expired_at: 2027-01-31
+  - id: CVE-2024-47874
+    expired_at: 2027-01-31
+  - id: CVE-2024-51479
+    expired_at: 2027-01-31
+  - id: CVE-2024-53981
+    expired_at: 2027-01-31
+  - id: CVE-2025-29927
+    expired_at: 2027-01-31
+  - id: CVE-2026-102266
+    expired_at: 2027-01-31
+  - id: CVE-2026-102267
+    expired_at: 2027-01-31
+  - id: CVE-2026-102268
+    expired_at: 2027-01-31
+  - id: CVE-2026-102271
+    expired_at: 2027-01-31
+  - id: CVE-2026-102272
+    expired_at: 2027-01-31
+  - id: CVE-2026-102273
+    expired_at: 2027-01-31
+  - id: CVE-2026-104873
+    expired_at: 2027-01-31
+  - id: CVE-2026-112390
+    expired_at: 2027-01-31
+  - id: CVE-2026-112392
+    expired_at: 2027-01-31
+  - id: CVE-2026-112393
+    expired_at: 2027-01-31
+  - id: CVE-2026-112397
+    expired_at: 2027-01-31
+  - id: CVE-2026-112398
+    expired_at: 2027-01-31
+  - id: CVE-2026-112399
+    expired_at: 2027-01-31
+  - id: CVE-2026-112400
+    expired_at: 2027-01-31
+  - id: CVE-2026-112402
+    expired_at: 2027-01-31
+  - id: CVE-2026-112403
+    expired_at: 2027-01-31
+  - id: CVE-2026-112404
+    expired_at: 2027-01-31
+  - id: CVE-2026-112405
+    expired_at: 2027-01-31
+  - id: CVE-2026-112406
+    expired_at: 2027-01-31
+  - id: CVE-2026-112892
+    expired_at: 2027-01-31
+  - id: CVE-2026-112893
+    expired_at: 2027-01-31
+  - id: CVE-2026-112894
+    expired_at: 2027-01-31
+  - id: CVE-2026-112895
+    expired_at: 2027-01-31
+  - id: CVE-2026-112896
+    expired_at: 2027-01-31
+  - id: CVE-2026-112897
+    expired_at: 2027-01-31
+  - id: CVE-2026-112900
+    expired_at: 2027-01-31
+  - id: CVE-2026-112902
+    expired_at: 2027-01-31
+  - id: CVE-2026-112940
+    expired_at: 2027-01-31
+  - id: CVE-2026-114141
+    expired_at: 2027-01-31
+  - id: CVE-2026-114142
+    expired_at: 2027-01-31
+  - id: CVE-2026-114143
+    expired_at: 2027-01-31
+  - id: CVE-2026-114144
+    expired_at: 2027-01-31
+  - id: CVE-2026-128067
+    expired_at: 2027-01-31
+  - id: CVE-2026-137197
+    expired_at: 2027-01-31
+  - id: CVE-2026-137198
+    expired_at: 2027-01-31
+  - id: CVE-2026-137199
+    expired_at: 2027-01-31
+  - id: CVE-2026-144304
+    expired_at: 2027-01-31
+  - id: CVE-2026-144776
+    expired_at: 2027-01-31
+  - id: CVE-2026-145808
+    expired_at: 2027-01-31
+  - id: CVE-2026-24486
+    expired_at: 2027-01-31
+  - id: CVE-2026-42561
+    expired_at: 2027-01-31
+  - id: CVE-2026-4372
+    expired_at: 2027-01-31
+  - id: CVE-2026-44573
+    expired_at: 2027-01-31
+  - id: CVE-2026-44578
+    expired_at: 2027-01-31
+  - id: CVE-2026-45623
+    expired_at: 2027-01-31
+  - id: CVE-2026-48818
+    expired_at: 2027-01-31
+  - id: CVE-2026-5241
+    expired_at: 2027-01-31
+  - id: CVE-2026-53539
+    expired_at: 2027-01-31
+  - id: CVE-2026-54283
+    expired_at: 2027-01-31
+  - id: CVE-2026-64641
+    expired_at: 2027-01-31
+  - id: CVE-2026-64645
+    expired_at: 2027-01-31
+  - id: CVE-2026-68770
+    expired_at: 2027-01-31
+  - id: CVE-2026-73646
+    expired_at: 2027-01-31
+  - id: CVE-2026-75604
+    expired_at: 2027-01-31
+  - id: CVE-2026-93749
+    expired_at: 2027-01-31
+  - id: CVE-2026-94482
+    expired_at: 2027-01-31
+  - id: CVE-2026-96637
+    expired_at: 2027-01-31
+  - id: CVE-2026-96639
+    expired_at: 2027-01-31
+  - id: CVE-2026-96640
+    expired_at: 2027-01-31
+  - id: CVE-2026-96642
+    expired_at: 2027-01-31
+  - id: CVE-2026-96643
+    expired_at: 2027-01-31
+  - id: CVE-2026-96644
+    expired_at: 2027-01-31
+  - id: CVE-2026-96778
+    expired_at: 2027-01-31
+  - id: CVE-2026-97687
+    expired_at: 2027-01-31
+  - id: CVE-2026-97689
+    expired_at: 2027-01-31
+  - id: CVE-2026-9856
+    expired_at: 2027-01-31
+  - id: GHSA-2464-fhr4-w9xw
+    expired_at: 2027-01-31
+  - id: GHSA-2xp9-vwfh-vxw4
+    expired_at: 2027-01-31
+  - id: GHSA-5j59-xgg2-r9c4
+    expired_at: 2027-01-31
+  - id: GHSA-78g4-xqwv-q3g8
+    expired_at: 2027-01-31
+  - id: GHSA-8h8q-6873-q5fj
+    expired_at: 2027-01-31
+  - id: GHSA-h25m-26qc-wcjf
+    expired_at: 2027-01-31
+  - id: GHSA-mwv6-3258-q52c
+    expired_at: 2027-01-31
+  - id: GHSA-pxh4-856f-4h89
+    expired_at: 2027-01-31
+  - id: GHSA-q4gf-8mx6-v5v3
+    expired_at: 2027-01-31

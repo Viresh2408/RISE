@@ -8,6 +8,7 @@ import pytest
 from apps.agents.src.orchestrator.graph import (
     AgentState,
     create_orchestrator_graph,
+    node_decide,
     run_node_with_retry_and_timeout,
 )
 
@@ -68,9 +69,13 @@ def test_noop_needs_approval_then_approved():
     app.update_state(config, {"human_approval": "approved"})
     final_state = app.invoke(None, config=config)
 
-    assert final_state.get("status") == "completed"
-    assert final_state.get("human_approval") == "approved"
-    assert final_state.get("current_step") == "close"
+    # No live telemetry exists for this no-op restart, so the honest verdict is
+    # inconclusive — the orchestrator fails closed into rollback + re-review
+    # rather than fabricating a recovery and auto-closing the incident.
+    verification_result = final_state.get("verification_result") or {}
+    assert verification_result.get("status") == "inconclusive"
+    assert final_state.get("await_human_reason") == "rollback_complete"
+    assert final_state.get("current_step") == "await_human"
 
 
 def test_noop_needs_approval_then_rejected():
@@ -247,3 +252,151 @@ def test_postgres_checkpoint_resume():
 
         checkpoint_state = app.get_state(config)
         assert checkpoint_state.values.get("status") == "completed"
+
+
+def test_decide_escalates_instead_of_fabricating_plan():
+    """A Decision carrying no action_plan must escalate, never fabricate a plan.
+
+    Regression for the removed hardcoded restart_pod/auth-1 fallback: the system
+    must never be more confident than the evidence. An incomplete decision is
+    escalated for human review rather than silently given a made-up remediation.
+    """
+    state: AgentState = {
+        "tenant_id": str(uuid.uuid4()),
+        "incident_id": str(uuid.uuid4()),
+        "decision": {"requires_approval": False, "risk_tier": "low"},
+    }
+
+    result = node_decide(state)
+
+    assert result.get("should_escalate") is True
+    assert "action_plan" not in result
+    assert result.get("error")
+
+
+def test_agent_state_preserves_project_repo_context():
+    """LangGraph must retain project_id/repo_owner/repo_name/base_branch/
+    remediation_action_id across nodes instead of silently dropping them."""
+    app = create_orchestrator_graph()
+    tid = str(uuid.uuid4())
+    iid = str(uuid.uuid4())
+    pid = str(uuid.uuid4())
+    aid = str(uuid.uuid4())
+    config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    initial_state: AgentState = {
+        "tenant_id": tid,
+        "incident_id": iid,
+        "project_id": pid,
+        "repo_owner": "acme",
+        "repo_name": "shop",
+        "base_branch": "develop",
+        "remediation_action_id": aid,
+        "context": {"summary": "ctx"},
+        "hypotheses": [{"title": "h1"}],
+        "root_cause": {"summary": "rc", "confidence": 0.9, "evidence": []},
+        "impact_assessment": {"severity": "SEV2", "blast_radius": "low"},
+        "decision": {"requires_approval": True, "risk_tier": "medium"},
+        "action_plan": {
+            "action_type": "code_fix_pr",
+            "action_steps": [{"tool": "code_fix_pr", "params": {"file": "app.py"}}],
+            "rollback_plan": [{"tool": "revert_pr", "params": {}}],
+            "plan_rationale": "fix",
+        },
+    }
+    state = app.invoke(initial_state, config=config)
+    assert state.get("project_id") == pid
+    assert state.get("repo_owner") == "acme"
+    assert state.get("repo_name") == "shop"
+    assert state.get("base_branch") == "develop"
+    assert state.get("remediation_action_id") == aid
+
+
+def test_node_close_persists_incident_resolved(monkeypatch):
+    """node_close must mark the persisted Incident row resolved (not just graph state)."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+    from contextlib import contextmanager
+    from db.base import Base
+    from db.models import Incident, Tenant
+    from apps.agents.src.orchestrator import graph as graph_mod
+
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+    tid = uuid.uuid4()
+    iid = uuid.uuid4()
+    with Session() as db:
+        db.add(Tenant(id=tid, name="t"))
+        db.flush()
+        db.add(Incident(id=iid, tenant_id=tid, title="cpu spike", status="investigating", severity="SEV2"))
+        db.commit()
+
+    @contextmanager
+    def _fake_tenant_session(_tenant_id):
+        s = Session()
+        try:
+            yield s
+        finally:
+            s.close()
+
+    import db.session as db_session_mod
+    monkeypatch.setattr(db_session_mod, "tenant_session", _fake_tenant_session)
+
+    out = graph_mod.node_close({"tenant_id": str(tid), "incident_id": str(iid)})
+    assert out["status"] == "completed"
+    with Session() as db:
+        inc = db.get(Incident, iid)
+        assert inc is not None
+        assert inc.status == "resolved"
+        assert inc.resolved_at is not None
+
+
+def test_decision_plan_passes_project_repo_to_default_fetcher(monkeypatch):
+    """run_decision_plan_agent must forward state repo_owner/repo_name/base_branch
+    to fetch_files_for_action_plan instead of falling back to GITHUB_REPO."""
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock
+    from apps.agents.src.nodes import decision_plan as dp_mod
+    from schemas.agent_state import ActionPlan, Decision
+
+    captured = {}
+
+    def _fake_default_fetcher(**kwargs):
+        captured.update(kwargs)
+        return {}
+
+    monkeypatch.setattr(dp_mod, "fetch_files_for_action_plan", _fake_default_fetcher)
+    fake_engine = MagicMock()
+    fake_engine.evaluate_and_plan = AsyncMock(
+        return_value=Decision(
+            action_plan=ActionPlan(
+                action_type="manual_review",
+                action_steps=[],
+                rollback_plan=[],
+                plan_rationale="none",
+                requires_manual_plan=True,
+            ),
+            risk_tier="medium",
+            confidence=0.5,
+            requires_approval=True,
+            rationale="test",
+            is_simulated=False,
+        )
+    )
+
+    asyncio.run(
+        dp_mod.run_decision_plan_agent(
+            {
+                "tenant_id": str(uuid.uuid4()),
+                "incident_id": str(uuid.uuid4()),
+                "repo_owner": "acme",
+                "repo_name": "shop",
+                "base_branch": "develop",
+                "root_cause": {"evidence": []},
+            },
+            decision_engine=fake_engine,
+        )
+    )
+    assert captured.get("repo") == "acme/shop"
+    assert captured.get("ref") == "develop"

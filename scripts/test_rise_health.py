@@ -10,7 +10,7 @@ Usage
 
 Requirements
 ------------
-  pip install httpx  (or: the script falls back to urllib if httpx is absent)
+  pip install httpx
 
 Environment (reads from .env automatically)
 -------------------------------------------
@@ -24,11 +24,12 @@ Environment (reads from .env automatically)
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 from pathlib import Path
-from typing import Any, Tuple
+from typing import Any, Optional, Tuple
+
+import httpx
 
 # -- Load .env from the repo root ---------------------------------------------
 _root = Path(__file__).resolve().parents[1]
@@ -47,35 +48,21 @@ TOKEN       = os.getenv("RISE_TEST_TOKEN", "")
 GITHUB_REPO = os.getenv("GITHUB_REPO", "Viresh2408/RISE")
 REPO2       = os.getenv("GITHUB_MONITOR_REPO_2", "").strip()
 
-# -- HTTP helper (httpx -> urllib fallback) -----------------------------------
-try:
-    import httpx
-    def _get(url: str, headers: dict = {}, timeout: float = 10.0) -> Tuple[int, Any]:
+# -- HTTP helper ---------------------------------------------------------------
+def _get(
+    url: str, headers: Optional[dict] = None, timeout: float = 10.0
+) -> Tuple[int, Any]:
+    try:
+        r = httpx.get(
+            url, headers=headers or {}, timeout=timeout, follow_redirects=True
+        )
         try:
-            r = httpx.get(url, headers=headers, timeout=timeout, follow_redirects=True)
-            try:
-                body = r.json()
-            except Exception:
-                body = r.text
-            return r.status_code, body
-        except Exception as e:
-            return 0, str(e)
-except ImportError:
-    import urllib.request
-    import urllib.error
-    def _get(url: str, headers: dict = {}, timeout: float = 10.0) -> Tuple[int, Any]:  # type: ignore
-        try:
-            req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                body = resp.read().decode()
-                try:
-                    return resp.status, json.loads(body)
-                except Exception:
-                    return resp.status, body
-        except urllib.error.HTTPError as e:
-            return e.code, e.read().decode()
-        except Exception as ex:
-            return 0, str(ex)
+            body = r.json()
+        except Exception:
+            body = r.text
+        return r.status_code, body
+    except Exception as e:
+        return 0, str(e)
 
 
 __test__ = False

@@ -48,7 +48,17 @@ async def run_decision_plan_agent(
     file_contents: Dict[str, Optional[Any]] = {}
 
     try:
-        file_contents = _fetcher(root_cause=root_cause)
+        _repo_owner = (state.get("repo_owner") or "").strip()
+        _repo_name = (state.get("repo_name") or "").strip()
+        if file_fetcher is None and _repo_owner and _repo_name:
+            _ref = (state.get("base_branch") or "").strip() or "main"
+            file_contents = _fetcher(
+                root_cause=root_cause,
+                repo=f"{_repo_owner}/{_repo_name}",
+                ref=_ref,
+            )
+        else:
+            file_contents = _fetcher(root_cause=root_cause)
     except Exception as exc:
         logger.warning(
             "run_decision_plan_agent: file fetcher raised unexpectedly: %s — "
@@ -80,6 +90,30 @@ async def run_decision_plan_agent(
     new_state["risk_tier"] = decision.risk_tier
     new_state["action_plan"] = decision_dict["action_plan"]
     new_state["is_simulated"] = decision.is_simulated
+
+    # Persist the plan as a real RemediationAction so the API/approval layer has
+    # something to act on. Best-effort: a persistence fault must not abort the
+    # decision (auto paths still execute from state), but it is logged loudly.
+    if db is not None:
+        try:
+            from apps.agents.src.services.action_persistence import (
+                persist_remediation_action,
+            )
+
+            persisted = persist_remediation_action(
+                db,
+                tenant_id=new_state.get("tenant_id"),
+                incident_id=new_state.get("incident_id"),
+                decision=decision_dict,
+                project_id=new_state.get("project_id"),
+            )
+            if persisted is not None:
+                new_state["remediation_action_id"] = str(persisted.id)
+        except Exception:
+            logger.exception(
+                "Failed to persist remediation action for incident %s",
+                new_state.get("incident_id"),
+            )
 
     return new_state
 

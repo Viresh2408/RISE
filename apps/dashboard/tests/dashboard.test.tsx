@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { apiClient } from '../lib/api-client';
+import { ApiError, apiClient } from '../lib/api-client';
 import { mockIncidentDetail } from './test-utils';
 
 describe('Dashboard & Action Approval Flow Unit Tests', () => {
@@ -31,7 +31,7 @@ describe('Dashboard & Action Approval Flow Unit Tests', () => {
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const [url, opts] = fetchSpy.mock.calls[0];
-    expect(url).toContain('/api/v1/incidents/inc-100/actions/act-001/approve');
+    expect(url).toBe('/api/v1/incidents/inc-100/actions/act-001/approve');
     expect((opts?.headers as Record<string, string>)['Authorization']).toBe('Bearer test-token');
     expect((opts?.headers as Record<string, string>)['Idempotency-Key']).toBeDefined();
     expect(res.status).toBe('approved');
@@ -111,7 +111,11 @@ describe('Dashboard & Action Approval Flow Unit Tests', () => {
       .mockRejectedValue(new TypeError('Failed to fetch'));
 
     // approveAction must reject, not resolve with a fabricated commit_sha / "approved".
-    await expect(apiClient.approveAction('test-token', 'inc-100', 'act-001')).rejects.toThrow();
+    await expect(apiClient.approveAction('test-token', 'inc-100', 'act-001')).rejects.toMatchObject({
+      name: 'ApiError',
+      code: 'NETWORK_ERROR',
+      status: 503,
+    } satisfies Partial<ApiError>);
 
     fetchSpy.mockRestore();
   });

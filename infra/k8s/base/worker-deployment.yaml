@@ -1,0 +1,80 @@
+# Durable graph worker: consumes stream:events and runs the agent graph with a
+# PostgreSQL checkpointer. The API Deployment disables its in-process consumer
+# (EVENT_CONSUMER_ENABLED=0) so only this Deployment reads the consumer group.
+# Metrics/health are served on 9100 via the worker's stdlib HTTP server.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rise-api-worker
+  labels:
+    app: rise-api-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rise-api-worker
+  template:
+    metadata:
+      labels:
+        app: rise-api-worker
+    spec:
+      serviceAccountName: rise-api
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: rise-worker
+          image: rise-api:latest
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "apps.agents.src.workers.run_worker"]
+          envFrom:
+            - configMapRef:
+                name: rise-api-config
+          env:
+            - name: EVENTS_CONSUMER_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: WORKER_METRICS_PORT
+              value: "9100"
+          ports:
+            - name: metrics
+              containerPort: 9100
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1024Mi"
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+      volumes:
+        - name: tmp
+          emptyDir: {}

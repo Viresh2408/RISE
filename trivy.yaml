@@ -1,0 +1,4 @@
+scan:
+  skip-dirs:
+    - "apps/api/tests/fixtures/security/vuln-repo"
+ignorefile: .trivyignore.yaml

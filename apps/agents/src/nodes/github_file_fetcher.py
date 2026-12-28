@@ -81,7 +81,10 @@ def fetch_github_file_content(
             # Fetch file content
             content_resp = client.get(contents_url, headers=headers, params={"ref": ref})
             if content_resp.status_code == 404:
-                logger.warning(
+                # 404 is routine (renamed/deleted file, misconfigured pattern)
+                # — debug level so the per-minute monitor doesn't spam warnings.
+                # Callers already handle None gracefully (skip + honest empty).
+                logger.debug(
                     "fetch_github_file_content: %s not found in %s@%s (404)", path, effective_repo, ref
                 )
                 return None

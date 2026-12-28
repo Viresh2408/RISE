@@ -196,6 +196,31 @@ async def _process_record(
         )
 
     # ── Create DB records ────────────────────────────────────────────────────
+    # Project-aware: project-enabled tenants never get project-less incidents.
+    from sqlalchemy import select as _select
+    from db.models import Project as _Project
+    _project_id = None
+    try:
+        _rows = db.execute(
+            _select(_Project).where(_Project.tenant_id == tenant_id)
+        ).scalars().all()
+        if len(_rows) == 1:
+            _project_id = _rows[0].id
+        elif len(_rows) > 1:
+            send_to_dlq(
+                redis_client,
+                source=SOURCE,
+                raw_body=json.dumps(record, default=str).encode(),
+                reason="project_unresolved",
+                error_detail="Tenant has multiple projects; security-log upload needs an explicit project scope.",
+            )
+            return LineResult(
+                line_index=line_index,
+                status="dlq_error",
+                error="project_unresolved: tenant has multiple projects; upload needs an explicit project scope",
+            )
+    except Exception as exc:
+        logger.warning("Ingest security-log: project lookup failed: %s", exc)
     new_incident_id = uuid.uuid4()
     severity = incident_event_schema.severity_hint
     if severity == "unknown":
@@ -204,6 +229,7 @@ async def _process_record(
     incident = Incident(
         id=new_incident_id,
         tenant_id=tenant_id,
+        project_id=_project_id,
         title=summary[:255],
         description=summary,
         status="open",
@@ -243,8 +269,10 @@ async def _process_record(
 
     publish_event(
         redis_client,
+        event_id=str(event_row.id),
         incident_id=str(new_incident_id),
         tenant_id=str(tenant_id),
+        project_id=str(incident.project_id) if incident.project_id else None,
         source=SOURCE,
         event_type=incident_event_schema.event_type,
         resource_id=resource_id,

@@ -8,10 +8,22 @@ and graceful fallback to a mock/staging state fixture for local integration test
 from __future__ import annotations
 
 import logging
+import os
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
+
+_LOCAL_ENVIRONMENTS = frozenset({"local", "development", "dev", "test", "ci"})
+
+
+def _fixture_allowed() -> bool:
+    """Fixture (in-memory) cluster state is only valid for local/test runs.
+
+    Staging/production must never report a write as successful when no real
+    Kubernetes API is reachable — that would fabricate remediation evidence.
+    """
+    return os.getenv("ENVIRONMENT", "local").strip().lower() in _LOCAL_ENVIRONMENTS
 
 # Staging pod state store for local/fixture staging test execution
 _STAGING_K8S_PODS: Dict[str, Dict[str, Any]] = {
@@ -109,6 +121,21 @@ class MCPKubernetesServer:
                 }
             except Exception as exc:
                 logger.warning("K8s API get_pod_status failed: %s", exc)
+                if not _fixture_allowed():
+                    return {
+                        "namespace": namespace,
+                        "pod_name": pod_name,
+                        "status": "unavailable",
+                        "error": f"kubernetes_api_error: {exc}",
+                    }
+
+        if not _fixture_allowed():
+            return {
+                "namespace": namespace,
+                "pod_name": pod_name,
+                "status": "unavailable",
+                "error": "kubernetes_api_unavailable",
+            }
 
         key = f"{namespace}:{pod_name}"
         pod_info = _STAGING_K8S_PODS.get(key, {
@@ -128,6 +155,23 @@ class MCPKubernetesServer:
                 return {"namespace": namespace, "pod_name": pod_name, "logs": logs}
             except Exception as exc:
                 logger.warning("K8s API get_pod_logs failed: %s", exc)
+                if not _fixture_allowed():
+                    return {
+                        "namespace": namespace,
+                        "pod_name": pod_name,
+                        "logs": None,
+                        "status": "unavailable",
+                        "error": f"kubernetes_api_error: {exc}",
+                    }
+
+        if not _fixture_allowed():
+            return {
+                "namespace": namespace,
+                "pod_name": pod_name,
+                "logs": None,
+                "status": "unavailable",
+                "error": "kubernetes_api_unavailable",
+            }
 
         return {
             "namespace": namespace,
@@ -148,6 +192,16 @@ class MCPKubernetesServer:
                 restarted_real = True
             except Exception as exc:
                 logger.warning("K8s API delete_namespaced_pod failed (%s), falling back to staging store", exc)
+
+        if not restarted_real and not _fixture_allowed():
+            return {
+                "status": "failed",
+                "success": False,
+                "message": f"Pod '{pod_name}' in namespace '{namespace}' was not restarted",
+                "error": "kubernetes_api_unavailable",
+                "namespace": namespace,
+                "real_k8s_api_used": False,
+            }
 
         key = f"{namespace}:{pod_name}"
         if key not in _STAGING_K8S_PODS:
@@ -176,30 +230,189 @@ class MCPKubernetesServer:
     def rollback_deployment(self, namespace: str = "staging", deployment_name: str = "", **kwargs: Any) -> Dict[str, Any]:
         deployment_name = deployment_name or kwargs.get("deploy") or kwargs.get("deployment") or "default-deploy"
         namespace = namespace or kwargs.get("namespace", "staging")
+
+        if self._k8s_client_available:
+            try:
+                from kubernetes import client
+                apps = client.AppsV1Api()
+                dep = apps.read_namespaced_deployment(name=deployment_name, namespace=namespace)
+                match = getattr(dep.spec.selector, "match_labels", None) or {}
+                label_selector = ",".join(f"{k}={v}" for k, v in match.items())
+                rs_list = apps.list_namespaced_replica_set(
+                    namespace=namespace, label_selector=label_selector or None
+                )
+                revisions: List[tuple[int, Any]] = []
+                for rs in rs_list.items:
+                    annotations = getattr(rs.metadata, "annotations", None) or {}
+                    try:
+                        revisions.append(
+                            (int(annotations.get("deployment.kubernetes.io/revision", "")), rs)
+                        )
+                    except (TypeError, ValueError):
+                        continue
+                revisions.sort(key=lambda item: item[0])
+                if len(revisions) < 2:
+                    return {
+                        "status": "failed",
+                        "success": False,
+                        "error": "no_previous_revision",
+                        "namespace": namespace,
+                        "deployment": deployment_name,
+                        "real_k8s_api_used": True,
+                    }
+                previous_revision, previous_rs = revisions[-2]
+                apps.patch_namespaced_deployment(
+                    name=deployment_name,
+                    namespace=namespace,
+                    body={"spec": {"template": previous_rs.spec.template}},
+                )
+                return {
+                    "status": "success",
+                    "success": True,
+                    "message": (
+                        f"Deployment '{deployment_name}' in namespace '{namespace}' "
+                        f"rolled back to revision {previous_revision}"
+                    ),
+                    "namespace": namespace,
+                    "deployment": deployment_name,
+                    "previous_revision": previous_revision,
+                    "real_k8s_api_used": True,
+                }
+            except Exception as exc:
+                logger.warning("K8s API rollback_deployment failed: %s", exc)
+                if not _fixture_allowed():
+                    return {
+                        "status": "failed",
+                        "success": False,
+                        "error": f"kubernetes_api_error: {exc}",
+                        "namespace": namespace,
+                        "deployment": deployment_name,
+                        "real_k8s_api_used": False,
+                    }
+
+        if not _fixture_allowed():
+            return {
+                "status": "failed",
+                "success": False,
+                "error": "kubernetes_api_unavailable",
+                "namespace": namespace,
+                "deployment": deployment_name,
+                "real_k8s_api_used": False,
+            }
+
         return {
             "status": "success",
-            "message": f"Deployment '{deployment_name}' in namespace '{namespace}' rolled back to previous revision",
+            "success": True,
+            "message": f"Deployment '{deployment_name}' in namespace '{namespace}' rolled back to previous revision (staging fixture)",
             "namespace": namespace,
             "deployment": deployment_name,
+            "real_k8s_api_used": False,
+            "simulated": True,
         }
 
     def scale_deployment(self, namespace: str = "staging", deployment_name: str = "", replicas: int = 1, **kwargs: Any) -> Dict[str, Any]:
         deployment_name = deployment_name or kwargs.get("deploy") or kwargs.get("deployment") or "default-deploy"
         namespace = namespace or kwargs.get("namespace", "staging")
+
+        if self._k8s_client_available:
+            try:
+                from kubernetes import client
+                apps = client.AppsV1Api()
+                apps.patch_namespaced_deployment_scale(
+                    name=deployment_name,
+                    namespace=namespace,
+                    body={"spec": {"replicas": replicas}},
+                )
+                return {
+                    "status": "success",
+                    "success": True,
+                    "message": f"Scaled deployment '{deployment_name}' in namespace '{namespace}' to {replicas} replicas",
+                    "namespace": namespace,
+                    "deployment": deployment_name,
+                    "replicas": replicas,
+                    "real_k8s_api_used": True,
+                }
+            except Exception as exc:
+                logger.warning("K8s API scale_deployment failed: %s", exc)
+                if not _fixture_allowed():
+                    return {
+                        "status": "failed",
+                        "success": False,
+                        "error": f"kubernetes_api_error: {exc}",
+                        "namespace": namespace,
+                        "deployment": deployment_name,
+                        "real_k8s_api_used": False,
+                    }
+
+        if not _fixture_allowed():
+            return {
+                "status": "failed",
+                "success": False,
+                "error": "kubernetes_api_unavailable",
+                "namespace": namespace,
+                "deployment": deployment_name,
+                "real_k8s_api_used": False,
+            }
+
         return {
             "status": "success",
-            "message": f"Scaled deployment '{deployment_name}' in namespace '{namespace}' to {replicas} replicas",
+            "success": True,
+            "message": f"Scaled deployment '{deployment_name}' in namespace '{namespace}' to {replicas} replicas (staging fixture)",
             "namespace": namespace,
+            "deployment": deployment_name,
             "replicas": replicas,
+            "real_k8s_api_used": False,
+            "simulated": True,
         }
 
     def get_events(self, namespace: str = "staging") -> Dict[str, Any]:
+        if self._k8s_client_available:
+            try:
+                from kubernetes import client
+                v1 = client.CoreV1Api()
+                ev_list = v1.list_namespaced_event(namespace=namespace)
+                events = [
+                    {
+                        "type": ev.type,
+                        "reason": ev.reason,
+                        "message": ev.message,
+                        "involved_object": getattr(ev.involved_object, "name", None),
+                    }
+                    for ev in ev_list.items
+                ]
+                return {
+                    "namespace": namespace,
+                    "events": events,
+                    "real_k8s_api_used": True,
+                }
+            except Exception as exc:
+                logger.warning("K8s API get_events failed: %s", exc)
+                if not _fixture_allowed():
+                    return {
+                        "namespace": namespace,
+                        "events": [],
+                        "status": "unavailable",
+                        "error": f"kubernetes_api_error: {exc}",
+                        "real_k8s_api_used": False,
+                    }
+
+        if not _fixture_allowed():
+            return {
+                "namespace": namespace,
+                "events": [],
+                "status": "unavailable",
+                "error": "kubernetes_api_unavailable",
+                "real_k8s_api_used": False,
+            }
+
         return {
             "namespace": namespace,
             "events": [
                 {"type": "Warning", "reason": "Unhealthy", "message": "Readiness probe failed"},
                 {"type": "Normal", "reason": "Killing", "message": "Stopping container auth"},
             ],
+            "real_k8s_api_used": False,
+            "simulated": True,
         }
 
     def get_resource_topology(self, cluster: str = "default") -> Dict[str, Any]:

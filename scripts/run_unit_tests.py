@@ -6,6 +6,7 @@ Live integration testing continues to use `poetry run pytest -m integration`.
 
 import os
 import sys
+from pathlib import Path
 
 
 def main() -> int:
@@ -34,7 +35,18 @@ def main() -> int:
     )
     import pytest
 
-    return pytest.main(sys.argv[1:] or ["-q"])
+    # scripts/ is sys.path[0] for direct script invocation, so the module
+    # lives outside mypy's package roots by design.
+    from unit_report import SkipGatePlugin  # type: ignore[import-not-found]
+
+    # Optional machine-readable JSON sidecar (e.g. RISE_UNIT_REPORT_PATH=report.json).
+    report_env = os.environ.get("RISE_UNIT_REPORT_PATH")
+    plugin = SkipGatePlugin(report_path=Path(report_env) if report_env else None)
+    code = pytest.main(sys.argv[1:] or ["-q"], plugins=[plugin])
+    # Post-run, additive reporting: execution order, argv handling and the exit
+    # code forwarded to the shell are exactly pytest's own.
+    print(plugin.format_report(int(code)))
+    return int(code)
 
 
 if __name__ == "__main__":

@@ -7,6 +7,8 @@ from typing import Any, Dict, Optional, Tuple
 from sqlalchemy import (
     Index,
     ForeignKey,
+    ForeignKeyConstraint,
+    UniqueConstraint,
     String,
     Text,
     Float,
@@ -79,8 +81,22 @@ class User(Base):
     )
     email: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(100), nullable=False)
+    # Optional Slack identity binding. A (team, user) pair maps to exactly one
+    # RISE actor so ChatOps approvals carry the same persisted ADR-005 anchor
+    # and audit attribution as UI approvals. Nullable: not every user is bound.
+    slack_team_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    slack_user_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        Index(
+            "uq_users_slack_identity",
+            "slack_team_id",
+            "slack_user_id",
+            unique=True,
+        ),
     )
 
 
@@ -99,6 +115,13 @@ class Service(Base):
     # Surfaces near-duplicate service names for admin review.
     is_auto_created: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    project_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="SET NULL"),
     )
 
 
@@ -149,8 +172,12 @@ class Incident(Base):
     related_incident_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("incidents.id", ondelete="SET NULL"), nullable=True
     )
+    project_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
 
     __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="SET NULL"),
         Index(
             "idx_incidents_tenant_status_sev_created",
             "tenant_id",
@@ -351,8 +378,12 @@ class RemediationAction(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    project_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
 
     __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="SET NULL"),
         Index("idx_remediation_actions_incident_status", "incident_id", "status"),
     )
 
@@ -425,6 +456,37 @@ class VerificationResult(Base):
     checks: Mapped[Dict[str, Any]] = mapped_column(JSONB, nullable=False)
     checked_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    # Verification lifecycle (migration 0011). ``lifecycle_state`` is the
+    # durable re-verification cursor for measurement-gated resolution:
+    #   pending   — verification approved; waiting for the settle deadline so
+    #               post-fix samples can be re-measured independently.
+    #   resolved  — a fresh post-settle read confirmed recovery; the incident
+    #               was resolved by THIS row.
+    #   failed    — a post-deadline measured read proved NOT recovered.
+    #   exhausted — bounded retries produced no usable evidence (or the
+    #               lifecycle was reconciled moot); routed to manual review.
+    # NULL rows are ad-hoc verifications without an approval lifecycle.
+    lifecycle_state: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    # The fix anchor this verification is tied to: when the approved
+    # remediation landed (settle window starts) and the commit it created.
+    fix_completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    commit_sha: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    # Deadline = fix_completed_at + settle window (scrape_interval + alert
+    # ``for:`` + margin). Re-checking must never run before this instant.
+    settle_deadline: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Attempt counter for the bounded drain loop (1 = the initial approval
+    # verification). Updates are serialized by the lifecycle module.
+    attempts: Mapped[Optional[int]] = mapped_column(
+        Integer, nullable=False, server_default=text("'1'")
+    )
+
+    __table_args__ = (
+        Index(
+            "idx_verification_results_lifecycle",
+            "lifecycle_state",
+            "checked_at",
+        ),
     )
 
 
@@ -520,6 +582,380 @@ class AuditEvent(Base):
     __table_args__ = (
         Index("idx_audit_events_tenant_created", "tenant_id", text("created_at DESC")),
         Index("idx_audit_events_incident_id", "incident_id"),
+    )
+
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    tags: Mapped[Dict[str, Any]] = mapped_column(JSONB, nullable=False, default=list)
+    environment: Mapped[str] = mapped_column(String(100), nullable=False)
+    repo_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    default_branch: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    deploy_config: Mapped[Dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    runtime_config: Mapped[Dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    health_config: Mapped[Dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(String(50), nullable=False, default="onboarding")
+    created_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    # ── Repository monitoring state (continuous repo monitoring) ──
+    monitoring_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true"))
+    last_commit_sha: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    last_scan_status: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    last_scan_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    consecutive_failures: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0"))
+    next_scan_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_projects_tenant_id"),
+        Index("idx_projects_tenant_status", "tenant_id", "status"),
+    )
+
+
+class RepoScan(Base):
+    """One repository scan execution (initial, manual, poll, webhook).
+
+    Durable job state: ``queued`` rows survive process restarts; the monitor
+    loop requeues rows stuck in ``in_progress`` on boot.
+    """
+
+    __tablename__ = "repo_scans"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    trigger: Mapped[str] = mapped_column(String(50), nullable=False, default="manual")
+    status: Mapped[str] = mapped_column(String(50), nullable=False, default="queued")
+    branch: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    commit_sha: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    findings_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0"))
+    new_findings_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0"))
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    stats: Mapped[Dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"],
+                             ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
+        Index("idx_repo_scans_project_created", "project_id", "created_at"),
+        Index("idx_repo_scans_tenant_status", "tenant_id", "status"),
+    )
+
+
+class RepoFinding(Base):
+    """Normalized, deduplicated scanner finding for a repository.
+
+    ``fingerprint`` is stable across line moves: sha256 of
+    ``project_id|rule_id|file_path`` (lowercased path). One fingerprint maps
+    to at most one open incident (``incident_id``).
+    """
+
+    __tablename__ = "repo_findings"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    rule_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    category: Mapped[str] = mapped_column(String(100), nullable=False)
+    severity: Mapped[str] = mapped_column(String(50), nullable=False)
+    title: Mapped[str] = mapped_column(String(500), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    file_path: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    line_start: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    line_end: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    evidence: Mapped[Dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    commit_sha: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(String(50), nullable=False, default="open")
+    confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    remediation: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    incident_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("incidents.id", ondelete="SET NULL"), nullable=True)
+    first_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now())
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"],
+                             ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
+        UniqueConstraint("tenant_id", "project_id", "fingerprint",
+                         name="uq_repo_findings_project_fingerprint"),
+        Index("idx_repo_findings_project_status", "project_id", "status"),
+        Index("idx_repo_findings_incident", "incident_id"),
+    )
+
+
+class Deployment(Base):
+    __tablename__ = "deployments"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False)
+    version: Mapped[str] = mapped_column(String(255), nullable=False)
+    commit_sha: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    author: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    status: Mapped[str] = mapped_column(String(50), nullable=False)
+    changed_files: Mapped[Dict[str, Any]] = mapped_column(JSONB, nullable=False, default=list)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
+        Index("idx_deployments_project_started", "project_id", "started_at"),
+    )
+
+
+class ComputeResource(Base):
+    __tablename__ = "compute_resources"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False)
+    kind: Mapped[str] = mapped_column(String(50), nullable=False)  # host|container|vm|cloud
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(50), nullable=False)
+    # DB column is "metadata"; the Python attr is renamed because DeclarativeBase
+    # reserves the attribute name `metadata`.
+    resource_metadata: Mapped[Dict[str, Any]] = mapped_column("metadata", JSONB, nullable=False, default=dict)
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
+    )
+
+
+class KubernetesResource(Base):
+    __tablename__ = "kubernetes_resources"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False)
+    kind: Mapped[str] = mapped_column(String(50), nullable=False)  # cluster|node|namespace|pod
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(50), nullable=False)
+    resource_metadata: Mapped[Dict[str, Any]] = mapped_column("metadata", JSONB, nullable=False, default=dict)
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
+    )
+
+
+class HealthSnapshot(Base):
+    __tablename__ = "health_snapshots"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False)
+    # Optional: a snapshot may be project-wide rather than tied to one service.
+    service_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("services.id", ondelete="SET NULL"), nullable=True)
+    # healthy|degraded|unavailable|unknown — "unavailable" is the honest state when
+    # the telemetry source (Prometheus/Loki) cannot be reached (WS-2). Never synthesize.
+    status: Mapped[str] = mapped_column(String(50), nullable=False)
+    summary: Mapped[Dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    captured_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
+        Index("idx_health_snapshots_project_captured", "project_id", "captured_at"),
+    )
+
+
+class ProjectInsight(Base):
+    __tablename__ = "project_insights"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    input_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    narrative: Mapped[str] = mapped_column(Text, nullable=False)
+    observations: Mapped[Dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict
+    )
+    generated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "project_id"],
+            ["projects.tenant_id", "projects.id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint(
+            "tenant_id", "project_id", name="uq_project_insights_tenant_project"
+        ),
+    )
+
+
+class SecurityFinding(Base):
+    __tablename__ = "security_findings"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False)
+    severity: Mapped[str] = mapped_column(String(50), nullable=False)
+    package: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    cve: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    runtime_impact: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
+    )
+
+
+class AlertRule(Base):
+    __tablename__ = "alert_rules"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False)
+    metric: Mapped[str] = mapped_column(String(255), nullable=False)
+    comparator: Mapped[str] = mapped_column(String(10), nullable=False)  # > < >= <= ==
+    threshold: Mapped[float] = mapped_column(Float, nullable=False)
+    duration_s: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    severity: Mapped[str] = mapped_column(String(50), nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("true"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
+    )
+
+
+class Alert(Base):
+    __tablename__ = "alerts"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False)
+    rule_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("alert_rules.id", ondelete="CASCADE"), nullable=False)
+    state: Mapped[str] = mapped_column(String(50), nullable=False)  # firing|resolved|pending
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now())
+    resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
+        Index("idx_alerts_project_state", "project_id", "state"),
+    )
+
+
+class NotificationRule(Base):
+    __tablename__ = "notification_rules"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False)
+    condition: Mapped[str] = mapped_column(String(255), nullable=False)
+    channel: Mapped[str] = mapped_column(String(100), nullable=False)
+    target: Mapped[str] = mapped_column(String(512), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
+    )
+
+
+class Secret(Base):
+    __tablename__ = "secrets"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False)
+    key: Mapped[str] = mapped_column(String(255), nullable=False)
+    provider: Mapped[str] = mapped_column(String(100), nullable=False)  # aws_secrets_manager|vault|env|...
+    # A POINTER only: ARN / vault path / env-var name. RISE NEVER stores the value
+    # or any ciphertext. Resolution happens at use-time from the external provider.
+    reference: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"], ondelete="CASCADE"),
+        Index("uq_secrets_tenant_project_key", "tenant_id", "project_id", "key", unique=True),
+    )
+
+
+class Team(Base):
+    __tablename__ = "teams"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class Membership(Base):
+    __tablename__ = "memberships"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    team_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("teams.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    role: Mapped[str] = mapped_column(String(50), nullable=False)  # owner|developer|viewer
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        Index("uq_memberships_team_user", "team_id", "user_id", unique=True),
     )
 
 

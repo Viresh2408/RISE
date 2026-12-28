@@ -4,7 +4,7 @@ import React, { useEffect } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useAuth } from '../lib/auth-context';
 
-const PUBLIC_PATHS = ['/', '/login', '/design-system'];
+const PUBLIC_PATHS = ['/', '/login', '/register', '/design-system'];
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
   const { session, loading } = useAuth();

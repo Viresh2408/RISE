@@ -298,20 +298,25 @@ class IntegrationConnectResponse(BaseModel):
 
 
 class MttrReportDTO(BaseModel):
-    avg_mttr_minutes: float
+    avg_mttr_minutes: Optional[float] = None
     overall_avg_minutes: Optional[float] = None
     reduction_pct: Optional[float] = None
     trend: list[dict[str, Any]] = Field(default_factory=list)
     data_points: list[dict[str, Any]] = Field(default_factory=list)
+    # False when the range holds no resolved incidents to measure. Consumers
+    # must render an empty/insufficient state instead of inventing a number.
+    has_data: Optional[bool] = None
 
 
 class AutonomyReportDTO(BaseModel):
-    auto_resolved_pct: float
-    human_approved_pct: float
-    rejected_pct: float
+    auto_resolved_pct: Optional[float] = None
+    human_approved_pct: Optional[float] = None
+    rejected_pct: Optional[float] = None
     human_rejected_pct: Optional[float] = None
     total_incidents: Optional[int] = None
     by_severity: Optional[dict[str, int]] = None
+    # False when no incidents/decisions exist for the range.
+    has_data: Optional[bool] = None
 
 
 class WebhookIngestResponse(BaseModel):

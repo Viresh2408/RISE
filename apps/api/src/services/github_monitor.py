@@ -46,7 +46,9 @@ logger = logging.getLogger(__name__)
 # ── Constants ─────────────────────────────────────────────────────────────────
 
 _MONITOR_ACTOR = "system:github_monitor"
-_SOURCE_SIG_PREFIX = "[rise-monitor-sig:"  # embedded in description to find managed incidents
+_SOURCE_SIG_PREFIX = (
+    "[rise-monitor-sig:"  # embedded in description to find managed incidents
+)
 
 
 # ── Pattern definitions ───────────────────────────────────────────────────────
@@ -95,8 +97,8 @@ class FilePattern:
     detect: Callable[[str], bool]
     is_fixed: Callable[[str], bool]
     # Per-pattern repo + ref overrides (optional)
-    repo: str = field(default="")   # empty → use GITHUB_REPO env var
-    ref: str = field(default="")    # empty → use GITHUB_MONITOR_REF env var
+    repo: str = field(default="")  # empty → use GITHUB_REPO env var
+    ref: str = field(default="")  # empty → use GITHUB_MONITOR_REF env var
 
 
 def _make_patterns() -> List[FilePattern]:
@@ -117,8 +119,10 @@ def _make_patterns() -> List[FilePattern]:
     """
 
     # ── Secondary repo config (from env) ─────────────────────────────────────
-    repo2 = os.getenv("GITHUB_MONITOR_REPO_2", "").strip()   # e.g. "acme-org/backend-api"
-    ref2  = os.getenv("GITHUB_MONITOR_REF_2", "main").strip()
+    repo2 = os.getenv(
+        "GITHUB_MONITOR_REPO_2", ""
+    ).strip()  # e.g. "acme-org/backend-api"
+    ref2 = os.getenv("GITHUB_MONITOR_REF_2", "main").strip()
 
     # ── Primary-repo patterns ─────────────────────────────────────────────────
     patterns: List[FilePattern] = [
@@ -148,12 +152,9 @@ def _make_patterns() -> List[FilePattern]:
             severity="SEV1",
             affected_service="auth-service",
             detect=lambda c: bool(
-                re.search(r"pool_size\s*=\s*([1-9]|10)\b", c)
-                and "create_engine" in c
+                re.search(r"pool_size\s*=\s*([1-9]|10)\b", c) and "create_engine" in c
             ),
-            is_fixed=lambda c: bool(
-                re.search(r"pool_size\s*=\s*(1[1-9]|[2-9]\d)", c)
-            ),
+            is_fixed=lambda c: bool(re.search(r"pool_size\s*=\s*(1[1-9]|[2-9]\d)", c)),
         ),
         FilePattern(
             pattern_id="webhook_no_dedup",
@@ -180,48 +181,54 @@ def _make_patterns() -> List[FilePattern]:
             ),
             severity="SEV2",
             affected_service="auth-service",
-            detect=lambda c: "ttl = 3600" in c and "jitter" not in c and "randint" not in c,
+            detect=lambda c: "ttl = 3600" in c
+            and "jitter" not in c
+            and "randint" not in c,
             is_fixed=lambda c: "jitter" in c or "randint" in c,
         ),
     ]
 
     # ── Secondary-repo patterns ───────────────────────────────────────────────
     # Activated when GITHUB_MONITOR_REPO_2 is set in .env.
-    # Add as many FilePattern entries as you need for the external repo.
-    # The `repo` and `ref` fields tell the monitor which GitHub repo to fetch from.
+    # NOTE: No example patterns are auto-added here on purpose. A previous
+    # version auto-added a placeholder `src/routes/debug.py` pattern for any
+    # repo2, which 404-spammed the logs on every cycle when that file didn't
+    # exist (e.g. Viresh2408/AIRWATCH). Add real FilePattern entries below
+    # for repo2 with verified file_path values — see the commented example.
     if repo2:
         logger.info(
-            "[GitHubMonitor] Secondary repo configured: %s @ %s — loading patterns.",
-            repo2, ref2,
+            "[GitHubMonitor] Secondary repo configured: %s @ %s — "
+            "no secondary patterns defined, skipping secondary fetch. "
+            "Add FilePattern(repo=repo2, ref=ref2) entries below to enable it.",
+            repo2,
+            ref2,
         )
-        patterns += [
-            # ----------------------------------------------------------------
-            # EXAMPLE: detect an unprotected debug endpoint in the external repo
-            # Replace file_path / detect / is_fixed lambdas with your own logic.
-            # ----------------------------------------------------------------
-            FilePattern(
-                pattern_id="ext_debug_route_exposed",
-                file_path="src/routes/debug.py",        # ← path inside repo2
-                title=f"Debug Route Exposed Without Auth Guard in {repo2}",
-                description=(
-                    f"A debug or admin route in {repo2} is reachable without "
-                    "authentication middleware.  This exposes internal diagnostics "
-                    "to unauthenticated callers and is a SEV2 security risk."
-                ),
-                severity="SEV2",
-                affected_service="external-api",         # ← your service name
-                # Detect: route defined but no auth decorator present
-                detect=lambda c: (
-                    "@router.get(\"/debug\")" in c or "@app.route(\"/debug\")" in c
-                ) and "require_auth" not in c and "verify_token" not in c,
-                is_fixed=lambda c: "require_auth" in c or "verify_token" in c,
-                repo=repo2,
-                ref=ref2,
-            ),
-            # ----------------------------------------------------------------
-            # Add more FilePattern entries here for repo2 …
-            # ----------------------------------------------------------------
-        ]
+        # ----------------------------------------------------------------
+        # EXAMPLE (disabled): detect an unprotected debug endpoint in repo2.
+        # Uncomment and replace file_path / detect / is_fixed with real logic
+        # after verifying the file exists in repo2@ref2.
+        # ----------------------------------------------------------------
+        # patterns += [
+        #     FilePattern(
+        #         pattern_id="ext_debug_route_exposed",
+        #         file_path="src/routes/debug.py",        # ← path inside repo2
+        #         title=f"Debug Route Exposed Without Auth Guard in {repo2}",
+        #         description=(
+        #             f"A debug or admin route in {repo2} is reachable without "
+        #             "authentication middleware.  This exposes internal diagnostics "
+        #             "to unauthenticated callers and is a SEV2 security risk."
+        #         ),
+        #         severity="SEV2",
+        #         affected_service="external-api",         # ← your service name
+        #         # Detect: route defined but no auth decorator present
+        #         detect=lambda c: (
+        #             "@router.get(\"/debug\")" in c or "@app.route(\"/debug\")" in c
+        #         ) and "require_auth" not in c and "verify_token" not in c,
+        #         is_fixed=lambda c: "require_auth" in c or "verify_token" in c,
+        #         repo=repo2,
+        #         ref=ref2,
+        #     ),
+        # ]
     else:
         logger.debug(
             "[GitHubMonitor] GITHUB_MONITOR_REPO_2 not set — secondary repo monitoring disabled."
@@ -376,7 +383,9 @@ def _get_or_create_monitor_tenant(db: Session) -> uuid.UUID:
     return row.id
 
 
-def _get_or_create_service(db: Session, tenant_id: uuid.UUID, service_name: str) -> uuid.UUID:
+def _get_or_create_service(
+    db: Session, tenant_id: uuid.UUID, service_name: str
+) -> uuid.UUID:
     """Return service ID for service_name, auto-creating if absent."""
     from db.models import Service
 
@@ -402,12 +411,16 @@ def _find_open_incident_for_sig(db: Session, tenant_id: uuid.UUID, sig: str):
     """Find an open incident whose description embeds the given source signature."""
     from db.models import Incident
 
-    rows = db.execute(
-        select(Incident).where(
-            Incident.tenant_id == tenant_id,
-            Incident.status.in_(["open", "investigating", "awaiting_approval"]),
+    rows = (
+        db.execute(
+            select(Incident).where(
+                Incident.tenant_id == tenant_id,
+                Incident.status.in_(["open", "investigating", "awaiting_approval"]),
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
 
     for row in rows:
         if row.description and _extract_sig_from_description(row.description) == sig:
@@ -435,7 +448,9 @@ def _create_incident(
     service_id = _get_or_create_service(db, tenant_id, pattern.affected_service)
 
     # Extract the buggy code context from the real file content
-    buggy_context = _extract_buggy_context(file_content, pattern) if file_content else ""
+    buggy_context = (
+        _extract_buggy_context(file_content, pattern) if file_content else ""
+    )
 
     full_desc = _embed_sig_in_description(
         pattern.description,
@@ -479,7 +494,7 @@ def _create_incident(
         incident.id,
         pattern.pattern_id,
         pattern.file_path,
-        buggy_context.count('\n') + 1 if buggy_context else 0,
+        buggy_context.count("\n") + 1 if buggy_context else 0,
     )
 
 
@@ -558,7 +573,7 @@ async def _run_monitor_cycle(patterns: List[FilePattern]) -> None:
             # Fetch the real current file content from GitHub
             # Use the per-pattern repo/ref if set; fall back to the global env var.
             pattern_repo = pattern.repo or github_repo
-            pattern_ref  = pattern.ref  or ref
+            pattern_ref = pattern.ref or ref
             file_result = await asyncio.get_event_loop().run_in_executor(
                 None,
                 partial(
@@ -599,7 +614,25 @@ async def _run_monitor_cycle(patterns: List[FilePattern]) -> None:
             if fix_confirmed:
                 # Fix is already in the file — auto-resolve any open incident
                 if existing is not None:
-                    _resolve_incident(db, tenant_id, existing, pattern, sig)
+                    # ADR-008: never auto-resolve an incident whose verification
+                    # lifecycle still has a pending row — the lifecycle drain
+                    # owns that resolution and requires fresh post-settle
+                    # telemetry, not a static file-content match.
+                    from apps.api.src.services.verification_lifecycle import (
+                        pending_state_for_incident,
+                    )
+
+                    if pending_state_for_incident(db, existing) is not None:
+                        logger.info(
+                            "[GitHubMonitor] Pattern '%s' is fixed in %s but incident %s has a "
+                            "pending verification lifecycle row — leaving resolution to the "
+                            "verification drain/reverify.",
+                            pattern.pattern_id,
+                            pattern.file_path,
+                            existing.id,
+                        )
+                    else:
+                        _resolve_incident(db, tenant_id, existing, pattern, sig)
                 else:
                     logger.debug(
                         "[GitHubMonitor] Pattern '%s' is fixed in %s — no open incident to resolve.",
@@ -609,7 +642,9 @@ async def _run_monitor_cycle(patterns: List[FilePattern]) -> None:
             elif bug_present:
                 # Anti-pattern is present and not fixed
                 if existing is None:
-                    _create_incident(db, tenant_id, pattern, sig, file_sha, file_content=content)
+                    _create_incident(
+                        db, tenant_id, pattern, sig, file_sha, file_content=content
+                    )
                 else:
                     logger.debug(
                         "[GitHubMonitor] Pattern '%s' already has open incident %s — skipping creation.",
@@ -647,7 +682,12 @@ async def run_github_monitor(interval_seconds: int = 60) -> None:
         os.getenv("GITHUB_REPO", "Viresh2408/RISE"),
     )
 
-    # Run an immediate first cycle on startup
+    # Defer the first cycle by 2 seconds so the lifespan yield completes and
+    # uvicorn reports "Application startup complete" before any GitHub network
+    # calls are made. Without this the first _run_monitor_cycle() runs inside
+    # the lifespan context before yield, blocking startup for the duration of
+    # all GitHub API calls (can be 5-15s on slow connections).
+    await asyncio.sleep(2)
     await _run_monitor_cycle(patterns)
 
     while True:
@@ -658,4 +698,6 @@ async def run_github_monitor(interval_seconds: int = 60) -> None:
             logger.info("[GitHubMonitor] Shutting down cleanly.")
             break
         except Exception as exc:
-            logger.exception("[GitHubMonitor] Unexpected error, will retry next cycle: %s", exc)
+            logger.exception(
+                "[GitHubMonitor] Unexpected error, will retry next cycle: %s", exc
+            )

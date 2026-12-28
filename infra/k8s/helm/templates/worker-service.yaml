@@ -1,0 +1,18 @@
+{{- if and .Values.worker.enabled .Values.worker.metrics.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: rise-api-worker-metrics
+  labels:
+    app: rise-api-worker-metrics
+    app.kubernetes.io/name: rise-api-worker
+    app.kubernetes.io/part-of: rise
+spec:
+  type: ClusterIP
+  selector:
+    app: rise-api-worker
+  ports:
+    - name: metrics
+      port: {{ .Values.worker.metrics.port }}
+      targetPort: metrics
+{{- end }}

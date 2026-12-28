@@ -50,3 +50,33 @@ groups:
         annotations:
           summary: "RISE Weekly Report Generation failed or did not run"
           description: "generate_weekly_report.py failed to execute or has not run within 8 days (silent failure prevention)."
+
+      - alert: RiseGraphWorkerDown
+        expr: rise_worker_up == 0
+        for: 2m
+        labels:
+          severity: critical
+          target: rise_platform_team
+        annotations:
+          summary: "RISE durable graph worker is not polling"
+          description: "The stream:events worker has reported unhealthy for 2 minutes; alerts will not start graph runs."
+
+      - alert: RiseEventsStreamPendingHigh
+        expr: rise_events_stream_pending > 100
+        for: 5m
+        labels:
+          severity: critical
+          target: rise_platform_team
+        annotations:
+          summary: "RISE stream:events has a growing pending backlog"
+          description: "{{ $value }} stream entries are pending acknowledgement for 5 minutes; check worker health and graph latency."
+
+      - alert: RiseEventsStreamBacklog
+        expr: rise_events_stream_length > 500
+        for: 10m
+        labels:
+          severity: warning
+          target: rise_platform_team
+        annotations:
+          summary: "RISE stream:events backlog is large"
+          description: "stream:events holds {{ $value }} entries for 10 minutes; scale or inspect rise-api-worker."

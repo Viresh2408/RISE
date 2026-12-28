@@ -1,0 +1,40 @@
+# Alertmanager -> RISE auth relay (supported webhook modes).
+#
+# Native Alertmanager webhook_config cannot set custom headers, but the RISE
+# Alertmanager verifier accepts the SAME ALERTMANAGER_WEBHOOK_SECRET via:
+#   1. X-RISE-Secret header (preferred — inject with this relay), or
+#   2. Authorization: Bearer <secret>, or
+#   3. ?secret=<secret> query param (for receivers that can only set a URL).
+#
+# Option A — URL-token mode (no relay needed):
+#   receivers:
+#     - name: "rise-webhook"
+#       webhook_configs:
+#         - url: "https://rise.example.com/api/v1/webhooks/alertmanager?secret=${ALERTMANAGER_WEBHOOK_SECRET}"
+#
+# Option B — tiny header-injecting relay (keeps the secret out of the URL):
+#   route:
+#     receiver: "rise-via-relay"
+#   receivers:
+#     - name: "rise-via-relay"
+#       webhook_configs:
+#         - url: "http://rise-relay:8080/relay"   # relay adds X-RISE-Secret, forwards to RISE
+#
+# Minimal relay (python):
+#   from http.server import BaseHTTPRequestHandler, HTTPServer
+#   import os, urllib.request
+#   SECRET = os.environ["ALERTMANAGER_WEBHOOK_SECRET"]
+#   TARGET = os.environ.get("RISE_WEBHOOK_URL",
+#       "http://api:8000/api/v1/webhooks/alertmanager")
+#   class H(BaseHTTPRequestHandler):
+#       def do_POST(self):
+#           body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+#           req = urllib.request.Request(TARGET, data=body,
+#               headers={"Content-Type": "application/json", "X-RISE-Secret": SECRET})
+#           try:
+#               with urllib.request.urlopen(req, timeout=10) as r:
+#                   out, code = r.read(), r.status
+#           except Exception as e:
+#               out, code = str(e).encode(), 502
+#           self.send_response(code); self.end_headers(); self.wfile.write(out)
+#   HTTPServer(("0.0.0.0", 8080), H).serve_forever()

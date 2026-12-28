@@ -1,0 +1,22 @@
+[
+  {
+    "id": 21,
+    "title": "REPLACE: short incident title",
+    "service": "REPLACE: service name",
+    "raw_evidence": {
+      "REPLACE": "Paste real telemetry/log/alert evidence; no synthetic ground truth"
+    },
+    "answer_key": {
+      "ground_truth_root_cause": "REPLACE: root cause from a real postmortem (verified_by)",
+      "provenance": "REPLACE: link/citation to the real incident or postmortem",
+      "verified_by": "REPLACE: named author + independent peer reviewer"
+    },
+    "mechanism_rubric": {
+      "primary_components": ["REPLACE: component strings"],
+      "causal_mechanisms": ["REPLACE: causal terms"],
+      "causal_trigger": ["REPLACE: trigger terms"],
+      "hallucination_check": ["REPLACE: plausible but wrong mechanisms to reject"]
+    },
+    "peer_reviewed": false
+  }
+]

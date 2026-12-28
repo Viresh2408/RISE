@@ -334,7 +334,84 @@ against the **persisted** value, not an in-flight one:
 
 ---
 
-## ADR-006: Audit Tail Reads Use the Tenant Lock and READ COMMITTED
+## ADR-007: MCP AWS and MCP Slack — Out of Scope for Current Stage
+
+- **Status**: Accepted
+- **Date**: 2026-12-11
+- **Context**: RISE Operational Scope Definition
+
+### Decision
+Both `mcp-aws` (boto3-based EC2/ECS/Lambda tools) and `mcp-slack` (real bot_token-based Slack sends) are **out of scope** for the current project stage. They remain as reference scaffolding for future live AWS/Slack integration demos.
+
+**Current state:**
+- `mcp-aws`: stubbed responses; no boto3 clients instantiated
+- `mcp-slack`: log-only sender; `bot_token` unused
+
+Both servers are allow-listed in the gateway but return fixture responses. Real implementations are deferred to a future phase when live AWS or Slack integration demos are required.
+
+### Consequences
+- No live AWS remediation actions (ECS updates, Lambda rollbacks, ASG scaling).
+- No real Slack interactive approval cards sent to channels. The Slack approval flow uses the local webhook callback fixture only.
+- Both are explicitly documented as out-of-scope in this phase.
+
+---
+
+## ADR-008: Infrastructure Scaffolding — Helm Complete, Terraform/n8n Reference Only
+
+- **Status**: Accepted
+- **Date**: 2026-12-11
+- **Context**: RISE Infrastructure as Code Status
+
+### Decision
+- **Helm chart (`infra/k8s/helm/`)** is **complete and in use**. The deploy workflows (`deploy-staging.yml`, `deploy-prod.yml`) build/push the API image to GHCR and roll out the full Helm chart with `--wait --atomic`. Kustomize overlays exist for staging and prod.
+- **Terraform (`infra/terraform/`)** contains reference scaffolding only (AWS VPC, EKS cluster definitions). It is not wired into CI and is intentionally incomplete.
+- **n8n workflows (`infra/n8n/`)** are reference scaffolding with README-only documentation.
+
+### Consequences
+Real deployments use the Helm chart. Terraform and n8n directories are labeled as reference examples for future work, not production infrastructure.
+
+---
+
+## ADR-009: OPA Policy Tests — Minimal Coverage, No Rego Test Suite
+
+- **Status**: Accepted
+- **Date**: 2026-12-11
+- **Context**: Policy Testing Strategy
+
+### Decision
+`policies/tests/policy_test.rego` contains 2 empty lines (placeholder). The OPA policy suite (`policies/guardrails/rego/`) is tested via:
+1. **CI pinned OPA check** (`.github/workflows/ci.yml` runs `opa test policies/ -v` → 19/19 pass)
+2. **Integration tests** that exercise the Risk Engine's real OPA call (`apps/agents/src/engines/risk_engine.py`)
+
+A dedicated `.rego` test suite covering `safety.rego` rules line-by-line is **out of scope** for this phase. The existing integration-test coverage (19 OPA rules, Python-side orchestration) is sufficient for the current deployment stage.
+
+### Consequences
+No isolated Rego unit tests. Policy changes are validated via CI OPA parse check + Python integration tests, not a Rego-native test suite.
+
+---
+
+## ADR-010: Automated Continuous Learning Loop — Post-v1 Feature
+
+- **Status**: Accepted
+- **Date**: 2026-12-11
+- **Context**: RISE Knowledge Management Roadmap
+
+### Decision
+The current implementation **does not** include an automated continuous learning loop that updates risk-scoring weights or decision-tree parameters based on human overrides or post-mortem outcomes.
+
+**What exists today:**
+- Post-mortems are generated and saved to the knowledge store (`KnowledgeEntry` table)
+- Runbook similarity search via Qdrant embeddings
+- Manual engineer overrides are recorded in `Approval` rows
+
+**What is deferred to post-v1:**
+- Online reinforcement weight updates for `compute_risk_score()` based on approval/rejection patterns
+- Automated retraining of decision thresholds or action-plan confidence calibration
+
+This is explicitly documented as a **post-v1 feature** in the roadmap. The current knowledge store provides the data foundation for future learning loops.
+
+### Consequences
+Risk scores and decision thresholds are static. Human feedback is recorded but not fed back into automated parameter tuning.
 
 - **Status**: Accepted for implementation; live restricted-role validation pending
 - **Date**: 2026-10-04

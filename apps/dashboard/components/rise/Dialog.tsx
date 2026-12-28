@@ -193,8 +193,8 @@ export function ConfirmDialog({
               tx('actionButton'),
               'rounded-[var(--radius-md)] px-3 py-1.5 font-semibold transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] disabled:opacity-50',
               danger
-                ? 'bg-sev1 text-cream hover:bg-sev1/90'
-                : 'bg-violet-accent text-cream hover:bg-violet-accent/90',
+                ? 'bg-sev1 text-white hover:bg-sev1/90'
+                : 'bg-violet-accent text-white hover:bg-violet-accent/90',
             )}
           >
             {busy ? 'Working…' : confirmLabel}

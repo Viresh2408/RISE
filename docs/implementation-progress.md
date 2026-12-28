@@ -1,5 +1,41 @@
 # Approved implementation progress
 
+> **Status source of truth.** This file is the canonical, code-verified status record.
+> When it disagrees with `RISE_ARCHITECTURE_AND_STATUS.md` (target-state diagrams),
+> `document.md` (older addendum), or the historical `docs/launch-checklist-signoff.md`
+> (superseded), this file wins. Claims below are bounded to what was actually executed.
+
+## 2026-12-08 — P0 correctness fixes (verified)
+
+### Changes
+
+- **Operational execution wired (ADR-003 / ADR-005).**
+  `apps/api/src/routers/actions.py`: `approve_action` no longer returns
+  `ACTION_EXECUTOR_UNAVAILABLE` for non-GitHub actions. Human-approved
+  `restart_pod` / `scale` / `rollback`-style actions now execute through the
+  Execution Agent with the persisted plan (never fabricated), a re-verified plan
+  hash against the persisted `Approval` anchor, the plan-level resource lock, and
+  MCP-gateway dispatch. Verification is independent; success is only claimed when
+  the execution succeeded AND verification passed. Missing plans,
+  `requires_manual_plan`, and drifted anchors fail closed with 409.
+- **No fabricated fallback plan.** `apps/agents/src/orchestrator/graph.py`:
+  removed the hardcoded `restart_pod` / `auth-1` fallback; a Decision that carries
+  no `action_plan` now escalates for human review instead of inventing one.
+- **Deploy workflow honesty.** `.github/workflows/deploy-staging.yml` no longer
+  claims the Helm chart lacks `Chart.yaml` / templates (it ships both);
+  `deploy-prod.yml` no longer asserts a fabricated "zero elevated error rate"
+  canary result.
+- **Event consumer docs.** `apps/agents/src/workers/event_consumer.py` now
+  accurately states that it starts new runs and preserves paused checkpoints
+  durably, and does not itself interrupt-resume a paused thread.
+
+### Verification
+
+| Command | Result |
+| --- | --- |
+| `poetry run pytest -q` | **949 passed, 2 skipped, 27 deselected** |
+| `poetry run ruff check` on changed sources/tests | Passed |
+
 ## 2026-10-04 — Phase 1: in progress
 
 This record follows the approved 11-phase implementation roadmap. Backend unit
@@ -75,20 +111,23 @@ targets and fail-closed outcomes.
    have not been executed locally against live services. Explicit test connection
    variables are `RISE_INTEGRATION_DATABASE_URL`,
    `RISE_INTEGRATION_APP_PASSWORD`, and `RISE_INTEGRATION_REDIS_URL`.
-2. **Framework upgrade decision**: `pnpm audit --prod` reports **38 vulnerabilities**
-   (3 critical, 14 high, 17 moderate, 4 low). The two critical Next.js RCE advisories
-   GHSA-p293-qw3h-jr36 and GHSA-2xp9-vwfh-vxw4 require **Next.js >=15.5.24**.
-   This needs a compatible Next.js/React-stack migration from the current Next.js
-   14 / React 18 dashboard, plus a fresh dependency audit and build.
-3. **Build gate**: standalone TypeScript checking passes, but the Next.js build
-   worker does not finish in this WSL environment. No lint/type-check bypass was
-   added to the application or CI. Recheck the migrated stack using the CI Node
-   runtime or an isolated build container once the Docker engine is available.
+2. **Framework upgrade decision** — **RESOLVED (2026-12-13).** The dashboard now
+   runs **Next.js 15.5.29 / React 19.3.0** (`apps/dashboard/package.json`), which
+   clears the two critical Next.js RCE advisories (GHSA-p293-qw3h-jr36,
+   GHSA-2xp9-vwfh-vxw4; both required >=15.5.24). CI should still record a fresh
+   `pnpm audit --prod` result; the upgrade itself has landed.
+3. **Build gate** — **RESOLVED (2026-12-13).** `pnpm build` completes with exit 0
+   (16 routes prerendered/SSR) on Next.js 15.5.29. The earlier "build worker does
+   not finish" observation was specific to a WSL environment no longer in use.
 
 ### Subsequent approved phases
 
-2. Durable workers and PostgreSQL checkpoints.
-3. Exact persisted-plan execution and reviewed patch/hash binding.
+2. Durable workers and PostgreSQL checkpoints. — **implemented** (2026-12-13
+   reconciliation): `run_worker.py` with fail-closed `PostgresSaver`; kustomize +
+   Helm worker Deployment/Service/ServiceMonitor; API `EVENT_CONSUMER_ENABLED=0`.
+3. Exact persisted-plan execution and reviewed patch/hash binding. — **implemented**
+   (2026-12-13 reconciliation): `commit_remediation_to_github(validated_diff=...)`
+   with plan-hash and `{repo}:{target_file}` resource-lock enforcement.
 4. Evidence-based live verification and recovery criteria.
 5. Persistent integrations and authorized ChatOps.
 6. Truthful API/reporting and knowledge workflows.
@@ -97,3 +136,67 @@ targets and fail-closed outcomes.
 9. Deployment and operational readiness.
 10. Live staging/shadow-mode validation and sign-off.
 11. Provider, n8n and reviewed-feedback extensions.
+
+## P1 honesty and tenant-scoping batch (2026-12-11)
+
+Status: complete; full unit suite and frontend gates green.
+
+- **P1.1 — truthful reports.** `apps/api/src/routers/reports.py` no longer
+  synthesizes MTTR history. Trend buckets contain only measured resolved
+  incidents; overall MTTR and reduction are `null`/omitted when there is no
+  evidence; autonomy metrics derive from real `RemediationAction`/`Approval`
+  rows. DTOs (`packages/rise-core/schemas/api.py`) expose `has_data` and
+  optional percentages; the dashboard renders sign-correct deltas and filters
+  empty points.
+- **P1.2 — incident-scoped agent steps.** `AgentStepResult` lookups in
+  `apps/api/src/routers/incidents.py` and
+  `apps/api/src/services/report_generator.py` now join `AgentRun` and filter by
+  `tenant_id` + `incident_id`, preventing same-tenant cross-incident leakage.
+- **P1.3 — honest Kubernetes tools.** `packages/mcp-servers/mcp-kubernetes`
+  performs real rollback (previous ReplicaSet template), scale, event, pod
+  status/log queries when a client is available. Without a reachable API,
+  deployed environments fail closed (`status: failed/unavailable`, no fabricated
+  success); the in-memory fixture remains only for local/test and is marked
+  `simulated: true`. `apps/agents/src/nodes/execution.py` aborts any step whose
+  tool result reports `failed`/`unavailable` or `success is False`, not just
+  GitHub tools. New unit coverage: `tests/test_kubernetes_server_honesty.py`.
+- **P1.4 — tenant-scoped GitHub preview.** `apps/api/src/routers/github_preview.py`
+  resolves the repository from the incident's/tenant's `Project.repo_url` via
+  `parse_repo_url`; removed the hardcoded `Viresh2408/RISE` fallback. The
+  dashboard passes `incident_id` and only renders a source link when a real URL
+  is returned.
+- **P1.5 — honest verification.** `evaluate_rule_based_verification` returns
+  `inconclusive` whenever `health_status` is missing instead of emitting a
+  passing `health_check_endpoint`; regression test added.
+- **P1.6 — project onboarding honesty.** Scan-queue failures surface as
+  `initial_scan_error` (logged) instead of being swallowed; `add_member` rejects
+  users outside the caller's tenant (404). Tests extended for cross-tenant
+  membership and tenant-scoped preview.
+
+### Verification (P1 batch)
+
+| Command/check | Actual result |
+| --- | --- |
+| `poetry run pytest -q` | **982 passed, 2 skipped, 27 deselected**, 8 warnings, 133s |
+| `poetry run ruff check` (changed sources + new test) | Passed |
+| `pnpm --filter rise-dashboard test` | **36 passed**, 6 files |
+| `pnpm lint` | Passed |
+| `pnpm build` | Passed (Next.js 15.5.24) |
+
+### P1.7 — real deployment workflows (2026-12-11)
+
+`deploy-staging.yml` and `deploy-prod.yml` no longer contain placeholder/fake
+steps. Both build and push the API image to GHCR (`apps/api/Dockerfile`, context
+`.`) and roll out the complete chart in `infra/k8s/helm` with
+`helm upgrade --install --wait --atomic`, then assert `kubectl rollout status`.
+They fail closed without the Environment secrets `STAGING_KUBE_CONFIG` /
+`PROD_KUBE_CONFIG` (`PROD_DATABASE_URL` also required for migrations). Added
+`infra/k8s/helm/values-staging.yaml`; prod pre-deploy migrations run against
+`PROD_DATABASE_URL`.
+
+Honesty fixes: canary traffic splitting is disabled (`canary.enabled: false` in
+both overlays, and the prod Kustomize overlay drops the endpoints-less canary
+Ingress) because the chart ships no `track=canary` workload. Rollout safety is
+Helm `--atomic`, not a fabricated canary health gate. `infra/README.md` and
+`infra/k8s/helm/README.md` status tables were corrected — the base manifests,
+overlays, and Helm chart are complete and in use.

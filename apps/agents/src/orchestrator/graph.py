@@ -25,6 +25,10 @@ class AgentState(TypedDict, total=False):
     # Identity
     tenant_id: str
     incident_id: str
+    project_id: str
+    repo_owner: str
+    repo_name: str
+    base_branch: str
     agent_run_id: str
     environment: str
     resource_id: str
@@ -42,6 +46,10 @@ class AgentState(TypedDict, total=False):
     impact_assessment: dict
     decision: dict
     action_plan: dict
+    file_contents: dict
+    required_files: list
+    is_simulated: bool
+    remediation_action_id: str
     rollback_count: int
     rollback_execution_log: dict
     slack_card: dict
@@ -306,12 +314,16 @@ def node_decide(state: AgentState) -> AgentState:
         if "action_plan" not in res and dec.get("action_plan"):
             res["action_plan"] = dec["action_plan"]
         elif "action_plan" not in res:
-            res["action_plan"] = {
-                "action_type": "restart_pod",
-                "action_steps": [{"tool": "restart_pod", "params": {"pod": "auth-1"}}],
-                "rollback_plan": [{"tool": "rollback_deployment", "params": {"deploy": "auth"}}],
-                "plan_rationale": "Remediate via restart_pod",
-            }
+            # Honesty invariant: never fabricate a remediation plan. A pre-computed
+            # Decision always carries an ActionPlan (see schemas.agent_state.Decision),
+            # so a decision with no plan is incomplete evidence. Escalate for human
+            # handling instead of inventing a restart_pod target.
+            logger.error(
+                "Decision for incident %s carried no action_plan; escalating rather than fabricating one.",
+                res.get("incident_id"),
+            )
+            res["should_escalate"] = True
+            res["error"] = "Decision carried no action plan; human review required."
         return res
 
     from apps.agents.src.nodes.decision_plan import run_decision_plan_agent
@@ -396,7 +408,13 @@ def node_execute(state: AgentState) -> AgentState:
             loop.close()
 
     if not res.get("post_action_metrics") and res.get("execution_log", {}).get("status") == "success":
-        res["post_action_metrics"] = {"health_status": "200 OK", "error_rate": 0.0}
+        # R-1 honesty fix: never fabricate a 200 OK recovery signal. No
+        # telemetry was captured on this path, so mark it explicitly missing —
+        # the verifier goes inconclusive/rollback instead of trusting a sentinel.
+        res["post_action_metrics"] = {
+            "missing_data": True,
+            "reason": "no post-action telemetry captured; cannot confirm recovery",
+        }
     return res
 
 
@@ -455,9 +473,18 @@ def node_rollback(state: AgentState) -> AgentState:
         # spurious ACTION_PLAN_CHANGED.
         rollback_state["approved_plan_hash"] = None
         rollback_state["require_approved_hash"] = False
+        rollback_state["is_rollback"] = True
         rollback_state["human_approval"] = ""
         try:
-            exec_res = asyncio.run(run_execution_agent(_state_payload(rollback_state)))
+            try:
+                exec_res = asyncio.run(run_execution_agent(_state_payload(rollback_state)))
+            except RuntimeError:
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+                try:
+                    exec_res = loop.run_until_complete(run_execution_agent(_state_payload(rollback_state)))
+                finally:
+                    loop.close()
             rollback_log = exec_res.get("execution_log")
             res["rollback_execution_log"] = rollback_log if isinstance(rollback_log, dict) else {}
         except Exception as exc:
@@ -468,11 +495,64 @@ def node_rollback(state: AgentState) -> AgentState:
     return res
 
 
+def _mark_incident_resolved(tenant_id: str, incident_id: str) -> None:
+    if not tenant_id or not incident_id:
+        return
+    try:
+        from datetime import datetime, timezone
+        from db.models import Incident
+        from db.session import tenant_session
+
+        tid = uuid.UUID(str(tenant_id))
+        iid = uuid.UUID(str(incident_id))
+        with tenant_session(str(tid)) as session:
+            inc = session.query(Incident).filter(
+                Incident.id == iid, Incident.tenant_id == tid
+            ).first()
+            if inc is not None and inc.status != "resolved":
+                inc.status = "resolved"
+                inc.resolved_at = datetime.now(timezone.utc)
+                session.commit()
+    except Exception as exc:
+        logger.debug("Failed to persist resolved status for incident %s: %s", incident_id, exc)
+
+
+def _resolve_project_repo_context(tenant_id: str, project_id: str) -> dict[str, str]:
+    if not tenant_id or not project_id:
+        return {}
+    try:
+        from db.models import Project
+        from db.session import tenant_session
+        from apps.api.src.services.repo_urls import parse_repo_url
+
+        tid = uuid.UUID(str(tenant_id))
+        pid = uuid.UUID(str(project_id))
+        with tenant_session(str(tid)) as session:
+            proj = session.query(Project).filter(
+                Project.id == pid, Project.tenant_id == tid
+            ).first()
+            if proj is None or not (proj.repo_url or "").strip():
+                return {}
+            parsed = parse_repo_url(proj.repo_url)
+            out = {
+                "repo_owner": parsed.owner,
+                "repo_name": parsed.repo,
+            }
+            branch = (proj.default_branch or "").strip()
+            if branch:
+                out["base_branch"] = branch
+            return out
+    except Exception as exc:
+        logger.debug("Could not resolve project repo context for %s: %s", project_id, exc)
+        return {}
+
+
 def node_close(state: AgentState) -> AgentState:
     res = _copy_state(state)
     res["status"] = "completed"
     res["should_escalate"] = False
     res["current_step"] = "close"
+    _mark_incident_resolved(str(res.get("tenant_id") or ""), str(res.get("incident_id") or ""))
     return res
 
 
@@ -591,15 +671,24 @@ def _create_agent_run_record(tenant_id: str, incident_id: str, agent_run_id: str
         from datetime import datetime, timezone
 
         with tenant_session(tenant_id) as session:
-            run = AgentRun(
-                id=uuid.UUID(str(agent_run_id)),
-                tenant_id=uuid.UUID(str(tenant_id)),
-                incident_id=uuid.UUID(str(incident_id)),
-                trigger_type="automated",
-                status="running",
-                started_at=datetime.now(timezone.utc),
-            )
-            session.add(run)
+            run_uuid = uuid.UUID(str(agent_run_id))
+            existing = session.query(AgentRun).filter(
+                AgentRun.id == run_uuid,
+                AgentRun.tenant_id == uuid.UUID(str(tenant_id)),
+            ).first()
+            if existing is not None:
+                existing.status = "running"
+                existing.started_at = datetime.now(timezone.utc)
+            else:
+                run = AgentRun(
+                    id=run_uuid,
+                    tenant_id=uuid.UUID(str(tenant_id)),
+                    incident_id=uuid.UUID(str(incident_id)),
+                    trigger_type="automated",
+                    status="running",
+                    started_at=datetime.now(timezone.utc),
+                )
+                session.add(run)
             session.commit()
     except Exception as exc:
         logger.debug("Failed to create AgentRun DB record: %s", exc)
@@ -657,6 +746,12 @@ def run_incident(
         "error": "",
         "status": "running",
     }
+    project_id = str((event_payload or {}).get("project_id") or "").strip()
+    if project_id:
+        initial_state["project_id"] = project_id
+        initial_state.update(
+            cast(AgentState, _resolve_project_repo_context(str(tenant_id), project_id))
+        )
 
     app = create_orchestrator_graph(checkpointer=checkpointer)
     config = {"configurable": {"thread_id": str(agent_run_id)}}

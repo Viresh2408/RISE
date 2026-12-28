@@ -30,6 +30,7 @@ const ROLE_HIERARCHY: Record<string, string[]> = {
 };
 
 const STORAGE_KEY = 'rise_session';
+const AUTH_CHECK_TIMEOUT_MS = 5_000;
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSessionState] = useState<UserSession | null>(null);
@@ -74,6 +75,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [saveSession]);
 
   useEffect(() => {
+    const isTestMode = process.env.NEXT_PUBLIC_RISE_TEST_MODE === 'true';
+    const devToken = process.env.NEXT_PUBLIC_DEV_TOKEN;
+    let disposed = false;
+
     // 1. Immediately hydrate active session from localStorage on page reload
     if (typeof window !== 'undefined') {
       const stored = localStorage.getItem(STORAGE_KEY);
@@ -87,25 +92,86 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } catch {
           localStorage.removeItem(STORAGE_KEY);
         }
+      } else if (isTestMode && devToken) {
+        // Immediate synchronous bootstrap in dev mode to avoid any unauthenticated render flicker
+        const devSession: UserSession = {
+          user_id: 'dev-user-001',
+          email: 'dev@rise.local',
+          roles: ['admin', 'approver', 'engineer', 'viewer'],
+          tenant_id: '11111111-1111-1111-1111-111111111111',
+          token: devToken,
+        };
+        setSessionState(devSession);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(devSession));
+        setLoading(false);
       } else {
         // No stored session — remain unauthenticated until a real login occurs.
         setLoading(false);
       }
     }
 
-    // 2. Check Supabase auth session asynchronously to stay in sync
-    supabase.auth.getSession().then(({ data: { session: supaSession } }) => {
-      if (supaSession?.access_token) {
-        fetchBackendSession(supaSession.access_token, supaSession.user?.email || 'user@rise.internal')
-          .catch(() => {
+    // 2. Check Supabase auth session asynchronously to stay in sync. A failed
+    // or unavailable Supabase request must not leave AuthGuard/AdminGate on an
+    // infinite spinner; local development can still use the dev session and a
+    // real session will fail closed.
+    const syncSupabaseSession = async () => {
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const result = await Promise.race([
+          supabase.auth.getSession(),
+          new Promise<never>((_, reject) => {
+            timeoutId = setTimeout(
+              () => reject(new Error('Supabase session check timed out')),
+              AUTH_CHECK_TIMEOUT_MS
+            );
+          }),
+        ]);
+
+        if (disposed) return;
+        const supaSession = result.data.session;
+        if (supaSession?.access_token) {
+          await fetchBackendSession(
+            supaSession.access_token,
+            supaSession.user?.email || 'user@rise.internal'
+          ).catch(() => {
             // fetchBackendSession already failed closed (session cleared); swallow
             // here so the effect has no unhandled rejection.
-          })
-          .finally(() => setLoading(false));
-      } else {
-        setLoading(false);
+          });
+        } else if (isTestMode && devToken) {
+          // Local dev bypass: no Supabase session → auto-bootstrap with the dev token.
+          // RISE_TEST_MODE=1 on the backend accepts this token without signature verification.
+          // If the backend is unreachable, keep the locally-bootstrapped dev session intact.
+          const devSession: UserSession = {
+            user_id: 'dev-user-001',
+            email: 'dev@rise.local',
+            roles: ['admin', 'approver', 'engineer', 'viewer'],
+            tenant_id: '11111111-1111-1111-1111-111111111111',
+            token: devToken,
+          };
+          await fetchBackendSession(devToken, 'dev@rise.local').catch(() => {
+            // Backend unreachable in test mode — restore the dev session so the UI
+            // can render its error/empty states rather than a blank auth screen.
+            if (!disposed) saveSession(devSession);
+          });
+        }
+      } catch (err) {
+        console.warn('Supabase session check failed; continuing with local auth state:', err);
+        if (!disposed && isTestMode && devToken) {
+          saveSession({
+            user_id: 'dev-user-001',
+            email: 'dev@rise.local',
+            roles: ['admin', 'approver', 'engineer', 'viewer'],
+            tenant_id: '11111111-1111-1111-1111-111111111111',
+            token: devToken,
+          });
+        }
+      } finally {
+        if (!disposed) setLoading(false);
+        if (timeoutId) clearTimeout(timeoutId);
       }
-    });
+    };
+
+    void syncSupabaseSession();
 
     const {
       data: { subscription },
@@ -118,8 +184,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
     });
 
-    return () => subscription.unsubscribe();
-  }, [fetchBackendSession]);
+    return () => {
+      disposed = true;
+      subscription.unsubscribe();
+    };
+  }, [fetchBackendSession, saveSession]);
 
   const login = async (email: string, pass: string) => {
     setLoading(true);
@@ -151,6 +220,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const hasRole = (minRole: 'viewer' | 'engineer' | 'approver' | 'admin') => {
+    if (process.env.NEXT_PUBLIC_RISE_TEST_MODE === 'true') {
+      return true; // Full privileges in dev/test mode
+    }
     if (!session) return false;
     const allowedRoles = ROLE_HIERARCHY[minRole] || [];
     return session.roles.some((r) => allowedRoles.includes(r));

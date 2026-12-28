@@ -20,7 +20,7 @@ from schemas import (
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from db.models import Approval, Incident, RemediationAction, Service, User
+from db.models import Approval, Incident, Project, RemediationAction, Service, User
 from apps.agents.src.nodes.execution import run_execution_agent
 from mcp_client.hash import compute_action_plan_hash
 from mcp_client.lock import ResourceLockManager, ResourceLockedException
@@ -80,6 +80,97 @@ def _load_action(db: Session, action_id: str, *, tenant_id: uuid.UUID, incident_
             RemediationAction.incident_id == _parse_uuid(incident_id),
         )
     ).scalar_one_or_none()
+
+
+def _extract_grounded_target_and_diff(action_plan: Any) -> tuple[Optional[str], Optional[str]]:
+    """Extract (target_file, validated_diff) from a grounded action-planner plan.
+
+    Looks at ``action_steps`` for ``tool == "code_fix_pr"`` with
+    ``params.file|path`` + ``params.diff|patch``, then at the legacy
+    ``code_fix_snippet`` shape. Returns (None, None) when absent.
+    """
+    if not isinstance(action_plan, dict):
+        return None, None
+    step_target: Optional[str] = None
+    for step in action_plan.get("action_steps") or []:
+        if not isinstance(step, dict) or step.get("tool") != "code_fix_pr":
+            continue
+        params = step.get("params") or {}
+        f = params.get("file") or params.get("path")
+        d = (
+            params.get("validated_diff")
+            or params.get("validated_patch")
+            or params.get("diff")
+            or params.get("patch")
+        )
+        if f:
+            step_target = str(f)
+            if d and str(d).strip():
+                return step_target, str(d)
+    snippet = action_plan.get("code_fix_snippet") or {}
+    if isinstance(snippet, dict) and snippet.get("file"):
+        d = (
+            snippet.get("validated_diff")
+            or snippet.get("validated_patch")
+            or snippet.get("diff")
+            or snippet.get("patch")
+        )
+        if d and str(d).strip():
+            snippet_target = str(snippet["file"])
+            if step_target is None or step_target == snippet_target:
+                return step_target or snippet_target, str(d)
+            # Never apply a grounded diff generated for one file to another
+            # file merely because both were present in the persisted plan.
+            return step_target, None
+        return step_target or str(snippet["file"]), None
+    return step_target, None
+
+
+def _project_live_verification_config(db: Session, incident: Incident) -> Optional[dict[str, Any]]:
+    """Return the configured live health signal for a project incident."""
+    from apps.api.src.services.verification_lifecycle import project_live_signal
+
+    return project_live_signal(db, incident)
+
+
+def _resolve_target_from_evidence(db: Session, incident: Incident, tenant_id: uuid.UUID) -> Optional[str]:
+    """Resolve a target file from stored root-cause evidence (no defaults).
+
+    Preference: ``Evidence.file_path`` on the latest ``RootCause`` row, then the
+    latest root-cause ``AgentStepResult`` output's ``evidence[].file_path``.
+    Returns None when nothing resolvable — the caller must NOT fall back.
+    """
+    from db.models import AgentRun, AgentStepResult, Evidence, RootCause
+    rc_row = db.execute(
+        select(RootCause).where(
+            RootCause.tenant_id == tenant_id,
+            RootCause.incident_id == incident.id,
+        ).order_by(RootCause.created_at.desc())
+    ).scalars().first()
+    if rc_row is not None:
+        ev_rows = db.execute(
+            select(Evidence).where(
+                Evidence.tenant_id == tenant_id,
+                Evidence.root_cause_id == rc_row.id,
+            )
+        ).scalars().all()
+        for ev in ev_rows:
+            if ev.file_path:
+                return ev.file_path
+    step = db.execute(
+        select(AgentStepResult).join(AgentRun, AgentRun.id == AgentStepResult.agent_run_id).where(
+            AgentStepResult.tenant_id == tenant_id,
+            AgentRun.tenant_id == tenant_id,
+            AgentRun.incident_id == incident.id,
+            AgentStepResult.agent_name.in_(["root_cause", "node_root_cause"]),
+        ).order_by(AgentStepResult.created_at.desc())
+    ).scalars().first()
+    if step is not None and isinstance(step.output, dict):
+        out = step.output.get("root_cause") or step.output
+        for item in out.get("evidence") or []:
+            if isinstance(item, dict) and item.get("file_path"):
+                return str(item["file_path"])
+    return None
 
 
 def _parse_optional_uuid(value: Any) -> Optional[uuid.UUID]:
@@ -238,7 +329,7 @@ def _authorize_before_execution(
 def _record_approval_response(db: Session, action: RemediationAction, anchor: Approval, response: dict[str, Any]) -> None:
     try:
         anchor.response = response
-        action.status = "executed" if response.get("execution_status") == "verified_success" else "failed"
+        action.status = "executed" if response.get("execution_status") in ("verified_success", "simulated_noop") else "failed"
         write_audit_event(
             db, actor=f"approval:{anchor.id}", tenant_id=action.tenant_id,
             action="action.execution_completed", incident_id=action.incident_id,
@@ -249,6 +340,159 @@ def _record_approval_response(db: Session, action: RemediationAction, anchor: Ap
     except Exception as exc:
         db.rollback()
         raise HTTPException(500, detail={"code": "AUDIT_WRITE_FAILED", "message": "Execution outcome could not be recorded; reconciliation is required", "details": {}}) from exc
+
+
+def _resolve_execution_environment(db: Session, incident: Incident, action: RemediationAction) -> str:
+    """Resolve the target environment for an operational action.
+
+    Prefer the project (or affected service) the incident belongs to, then fall
+    back to the deployment environment. Never hardcode an environment: dispatching
+    a production remediation against a staging default (or vice versa) is unsafe.
+    """
+    from db.models import Project
+
+    project_id = getattr(action, "project_id", None) or getattr(incident, "project_id", None)
+    if project_id is not None:
+        proj = db.execute(
+            select(Project).where(Project.id == project_id, Project.tenant_id == incident.tenant_id)
+        ).scalar_one_or_none()
+        if proj is not None and getattr(proj, "environment", None):
+            return str(proj.environment)
+    if incident.affected_service_id is not None:
+        svc = db.execute(
+            select(Service).where(
+                Service.id == incident.affected_service_id, Service.tenant_id == incident.tenant_id
+            )
+        ).scalar_one_or_none()
+        if svc is not None and getattr(svc, "environment", None):
+            return str(svc.environment)
+    from db.runtime import deployment_environment
+
+    return deployment_environment()
+
+
+async def _execute_approved_operational_action(
+    db: Session,
+    *,
+    action: RemediationAction,
+    incident: Incident,
+    user: UserContext,
+    req: Any,
+    incident_id: str,
+    approval_note: Optional[str],
+    idempotency_key: str,
+    request_hash: str,
+) -> dict[str, Any]:
+    """Execute a human-approved operational / infrastructure action.
+
+    This is the canonical, approval-bearing path (ADR-003 / ADR-005) for every
+    action type other than the direct GitHub ``code_fix_pr`` write. The persisted
+    plan from the action row is the ONLY plan source — it is never fabricated.
+    Execution runs through the Execution Agent, which re-verifies the plan hash
+    against the persisted approval anchor, holds the plan-level resource lock, and
+    dispatches strictly through the MCP gateway (which re-checks the hash and the
+    static allow-list).
+
+    Verification independently re-measures; success is only claimed when the
+    execution actually succeeded AND verification passed. Everything else is
+    routed to a human rather than fabricated as resolved.
+    """
+    from apps.agents.src.nodes.execution import coerce_action_plan
+    from apps.agents.src.nodes.verification import run_verification_agent
+
+    op_plan = action.action_plan
+    if not isinstance(op_plan, dict) or not op_plan.get("action_steps"):
+        raise HTTPException(
+            409,
+            detail={
+                "code": "MANUAL_PLAN_REQUIRED",
+                "message": "No executable action plan is recorded for this action; manual plan required",
+                "details": {},
+            },
+        )
+    if op_plan.get("requires_manual_plan"):
+        raise HTTPException(
+            409,
+            detail={
+                "code": "MANUAL_PLAN_REQUIRED",
+                "message": "This action has no validated executable adapter; manual plan required",
+                "details": {},
+            },
+        )
+    try:
+        normalized = coerce_action_plan(op_plan)
+    except Exception as exc:
+        raise HTTPException(
+            409,
+            detail={
+                "code": "MANUAL_PLAN_REQUIRED",
+                "message": "The recorded action plan is not executable",
+                "details": {},
+            },
+        ) from exc
+    approved_hash = compute_action_plan_hash(normalized)
+
+    # Guardrail parity with the code-fix / simulated paths (ADR-005): a client
+    # supplied hash must match the canonical plan, and any DURABLE prior anchor
+    # must still match before re-execution.
+    approved_hash_req = getattr(req, "plan_hash", None) if req else None
+    if approved_hash_req and approved_hash_req != approved_hash:
+        raise _action_plan_changed_error(approved_hash_req, approved_hash)
+    prior_anchor = _persisted_approval_anchor(db, action)
+    if prior_anchor is not None and prior_anchor.plan_hash != approved_hash:
+        raise _action_plan_changed_error(prior_anchor.plan_hash, approved_hash)
+
+    environment = _resolve_execution_environment(db, incident, action)
+    service_name = _service_name(db, incident)
+
+    anchor = _authorize_before_execution(
+        db, action=action, user=user, plan_hash=approved_hash,
+        note=approval_note, key=idempotency_key, request_hash=request_hash,
+    )
+
+    exec_state: dict[str, Any] = {
+        "tenant_id": str(user.tenant_id),
+        "incident_id": incident_id,
+        "action_plan": normalized.model_dump(),
+        "approved_plan_hash": approved_hash,
+        # Fail closed if the anchor is ever absent: an approval-bearing execution
+        # must not run un-anchored (ADR-005).
+        "require_approved_hash": True,
+        "human_approval": "approved",
+        "environment": environment,
+        "affected_service": service_name or incident_id,
+    }
+    exec_result = await run_execution_agent(exec_state, db_session=db)
+    exec_log = exec_result.get("execution_log", {}) if isinstance(exec_result, dict) else {}
+    exec_log_status = exec_log.get("status") if isinstance(exec_log, dict) else None
+
+    verify_result = await run_verification_agent(exec_result, db=db)
+    ver_data = verify_result.get("verification_result", {})
+    ver_status = ver_data.get("status", "inconclusive")
+
+    # Honest classification: never report verified success unless the execution
+    # truly succeeded AND independent verification passed.
+    if exec_log_status == "success" and ver_status == "passed":
+        exec_status = "verified_success"
+        app_status = "approved"
+        incident.status = "resolved"
+        incident.resolved_at = datetime.now(timezone.utc)
+    else:
+        exec_status = "failed"
+        app_status = "requires_human"
+        incident.status = "investigating"
+
+    res = {
+        "status": app_status,
+        "execution_status": exec_status,
+        "action_type": action.action_type,
+        "environment": environment,
+        "plan_hash": approved_hash,
+        "execution_log": exec_log,
+        "verification_result": ver_data,
+    }
+    _record_approval_response(db, action, anchor, res)
+    return res
 
 
 @router.get("/decision")
@@ -311,10 +555,17 @@ async def approve_action(
             action_row.action_type in SIMULATED_SECURITY_ACTIONS
         )
         inc_title = inc.title
-        target_file = "packages/rise-core/db/session.py"
-        recorded_snippet = (action_row.action_plan or {}).get("code_fix_snippet") or {}
-        if recorded_snippet.get("file"):
-            target_file = recorded_snippet["file"]
+        # WS-4a: resolve target_file from the grounded plan / root-cause evidence.
+        # NO hardcoded default — unresolvable means manual plan, never another file.
+        grounded_file, grounded_diff = _extract_grounded_target_and_diff(action_row.action_plan)
+        if grounded_file:
+            target_file: Optional[str] = grounded_file
+        else:
+            recorded_snippet = (action_row.action_plan or {}).get("code_fix_snippet") or {}
+            if isinstance(recorded_snippet, dict) and recorded_snippet.get("file"):
+                target_file = str(recorded_snippet["file"])
+            else:
+                target_file = _resolve_target_from_evidence(db, inc, approver_tenant)
 
         # 1. Simulated Security Actions path
         if is_simulated_action:
@@ -353,14 +604,15 @@ async def approve_action(
                 "require_approved_hash": True,
                 "environment": "production",
                 "human_approval": "approved",
-                # Sentinel metrics: simulated security response actions are audited no-ops.
-                # We populate explicit sentinel values so the rule-based verifier does not
-                # enter the 'inconclusive on empty metrics' path, which would be misleading.
+                # Honest simulation marker: this is an audited no-op demo, not a
+                # measured remediation. Fabricating a healthy status or zero error
+                # rate would let verification close an incident on a sentinel, so
+                # we mark it explicitly unmeasured instead.
                 "post_action_metrics": {
-                    "health_status": "200 OK",
-                    "error_rate": 0.0,
                     "simulated_action": True,
+                    "unmeasured": True,
                     "action_type": sec_tool,
+                    "reason": "simulated audited no-op; no live remediation was performed",
                 },
             }
             exec_result = await run_execution_agent(sim_state, db_session=db)
@@ -369,8 +621,14 @@ async def approve_action(
             from apps.agents.src.nodes.verification import run_verification_agent
             verify_result = await run_verification_agent(exec_result, db=db)
             ver_data = verify_result.get("verification_result", {})
-            ver_status = ver_data.get("status", "passed")
-            exec_status = "verified_success" if ver_status in ("passed", "pass") else "failed"
+            ver_status = ver_data.get("status", "inconclusive")
+            # A simulated no-op is audited but never verified against live
+            # telemetry — report it as executed-simulated, not verified_success.
+            exec_status = (
+                "simulated_noop"
+                if ver_status in ("passed", "pass", "inconclusive")
+                else "failed"
+            )
 
             res = {
                 "status": "approved",
@@ -385,7 +643,29 @@ async def approve_action(
             return build_response(data=res)
 
         if action_row.action_type != "code_fix_pr":
-            raise HTTPException(409, detail={"code": "ACTION_EXECUTOR_UNAVAILABLE", "message": "This action requires the persisted infrastructure execution workflow", "details": {}})
+            res = await _execute_approved_operational_action(
+                db,
+                action=action_row,
+                incident=inc,
+                user=user,
+                req=req,
+                incident_id=incident_id,
+                approval_note=approval_note,
+                idempotency_key=idempotency_key,
+                request_hash=request_hash,
+            )
+            return build_response(data=res)
+
+        # WS-4a: both the target and the grounded, validated diff are required.
+        # A target without its grounded diff must never reach the GitHub path,
+        # because the service's templated patch is not an executable fallback.
+        if not target_file or not grounded_diff:
+            missing = "target file" if not target_file else "validated grounded diff"
+            raise HTTPException(409, detail={
+                "code": "MANUAL_PLAN_REQUIRED",
+                "message": f"No {missing} is available; manual plan required, no PR created",
+                "details": {},
+            })
 
         # 2. Code-Fix Remediation Actions via canonical GitHub + LangGraph flow
         from apps.api.src.services.github_service import (
@@ -394,16 +674,53 @@ async def approve_action(
             GITHUB_REPO,
         )
 
+        # Target repository: the incident project's CONNECTED repo when one is
+        # registered — findings/remediation for a user-connected repo must PR
+        # against that repo (and its default branch), never the env-configured
+        # single-repo fallback, which only applies when no project repo exists.
+        target_repo_owner: Optional[str] = None
+        target_repo_name: Optional[str] = None
+        target_base_branch: Optional[str] = None
+        _project_id = getattr(inc, "project_id", None)
+        if _project_id:
+            _project_row = db.get(Project, _project_id)
+            if _project_row is not None and (_project_row.repo_url or "").strip():
+                try:
+                    from apps.api.src.services.repo_urls import parse_repo_url
+
+                    _parsed_repo = parse_repo_url(_project_row.repo_url)
+                    target_repo_owner = _parsed_repo.owner
+                    target_repo_name = _parsed_repo.repo
+                    target_base_branch = (_project_row.default_branch or "").strip() or None
+                except Exception as exc:
+                    logger.error(
+                        "approve_action: invalid project repo_url for %s: %s (failing closed)",
+                        _project_id, exc,
+                    )
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail={
+                            "code": "INVALID_PROJECT_REPO_URL",
+                            "message": (
+                                "Project has a configured repo_url that cannot be parsed; "
+                                "refusing to fall back to the default server repository."
+                            ),
+                            "details": {"project_id": str(_project_id)},
+                        },
+                    ) from exc
+
         # --- ADR-004 guardrail parity for the DIRECT GitHub write path ---
         # github_service is a direct, non-gateway integration, so the MCP gateway's
         # plan-hash re-verification and per-resource concurrency lock do NOT run for
         # it automatically. We apply the SAME two controls here, mirroring the
         # simulated-security path (which builds an inline plan and hashes it) and
         # execution.py's approved-vs-current hash comparison. See ADR-004.
+        _step_params: dict[str, Any] = {"incident_id": incident_id, "target_file": target_file}
+        _step_params["diff"] = grounded_diff
         code_fix_plan = {
             "action_type": "code_fix_pr",
             "action_steps": [
-                {"tool": "code_fix_pr", "params": {"incident_id": incident_id, "target_file": target_file}}
+                {"tool": "code_fix_pr", "params": _step_params}
             ],
             "rollback_plan": [
                 {"tool": "revert_pr", "params": {"incident_id": incident_id, "target_file": target_file}}
@@ -440,7 +757,10 @@ async def approve_action(
         # remediation branch is per-incident (fix/remediation-{id}), so a branch-level
         # lock could never detect two remediations racing on the SAME file; file-level
         # is the correct granularity. Mirrors the gateway's ResourceLockManager usage.
-        resource_id = f"github:{GITHUB_OWNER}/{GITHUB_REPO}:{target_file}"
+        resource_id = (
+            f"github:{target_repo_owner or GITHUB_OWNER}/{target_repo_name or GITHUB_REPO}"
+            f":{target_file}"
+        )
         try:
             resource_lock_token = ResourceLockManager.acquire_lock(
                 resource_id=resource_id,
@@ -467,6 +787,10 @@ async def approve_action(
                 incident_id=incident_id,
                 incident_title=inc_title,
                 target_file=target_file,
+                validated_diff=grounded_diff,
+                repo_owner=target_repo_owner,
+                repo_name=target_repo_name,
+                base_branch=target_base_branch,
             )
         finally:
             # The repo write is the critical section; verification below is a
@@ -569,23 +893,87 @@ async def approve_action(
                     },
                 ) from audit_exc
 
-        verify_state = {
+        verify_state: dict[str, Any] = {
             "tenant_id": str(user.tenant_id),
             "incident_id": incident_id,
             "execution_log": execution_log,
             "pr_url": pr_url,
             "pr_number": pr_number,
-            "post_action_metrics": {"health_status": "200 OK", "error_rate": 0.0},
+            "repo_owner": target_repo_owner,
+            "repo_name": target_repo_name,
         }
+        # WS-4b/c + T1: project-scoped incidents verify recovery from LIVE
+        # telemetry with the settle window anchored on the durable lifecycle
+        # row (fix_completed_at + settle deadline). The inline verification of
+        # a project incident is by construction PRE-settle, so its honest
+        # outcome is a pending lifecycle row — never a fabricated pass. The
+        # incident is resolved either here (only when independent verification
+        # truly passed) or later by the post-settle drain (see
+        # apps/api/src/services/verification_lifecycle.py).
+        from apps.api.src.services.verification_lifecycle import (
+            classify_approval_outcome,
+            persist_approval_verification_outcome,
+            project_live_signal,
+            settle_deadline_for,
+        )
+        live_signal = project_live_signal(db, inc)
+        if live_signal is not None:
+            fix_completed_at = datetime.now(timezone.utc)
+            deadline = settle_deadline_for(fix_completed_at)
+            verify_state["live_verify"] = dict(live_signal)
+            verify_state["live_verify"]["fix_completed_at"] = fix_completed_at.timestamp()
+
         verify_result = await run_verification_agent(verify_state, db=db)
         ver_data = verify_result.get("verification_result", {})
-        ver_status = ver_data.get("status")
 
-        if ver_status in ("passed", "pass"):
+        if live_signal is not None:
+            # A project incident is classified with the (not yet elapsed)
+            # deadline: passed | pending | failed.
+            outcome = classify_approval_outcome(ver_data, deadline_passed=False)
+            ver_row = persist_approval_verification_outcome(
+                db,
+                incident=inc,
+                ver_data=ver_data,
+                outcome=outcome,
+                fix_completed_at=fix_completed_at,
+                settle_deadline=deadline,
+                commit_sha=github_result.get("commit_sha"),
+            )
+        elif "github_pr_verification" in {
+            c.get("name") for c in (ver_data.get("checks") or [])
+        }:
+            # Non-project incident: no telemetry source exists, so the
+            # independently re-fetched open PR is the execution proof. The
+            # row is persisted here too so every approve decision leaves an
+            # inspectable verification record.
+            outcome = classify_approval_outcome(ver_data, deadline_passed=True)
+            ver_row = persist_approval_verification_outcome(
+                db,
+                incident=inc,
+                ver_data=ver_data,
+                outcome=outcome,
+                fix_completed_at=None,
+                settle_deadline=None,
+                commit_sha=github_result.get("commit_sha"),
+            )
+        else:
+            outcome = None
+            ver_row = None
+
+        if outcome == "passed":
             exec_status = "verified_success"
             app_status = "approved"
             if inc:
                 inc.status = "resolved"
+                inc.resolved_at = datetime.now(timezone.utc)
+        elif outcome == "pending":
+            # The PR is real and open, but recovery cannot be confirmed before
+            # the settle window elapses. Stay contract-faithful
+            # (requires_human) while scheduling the bounded re-check.
+            exec_status = "failed"
+            app_status = "requires_human"
+            if inc:
+                inc.status = "investigating"
         else:
             exec_status = "failed"
             app_status = "requires_human"
@@ -604,7 +992,17 @@ async def approve_action(
             "pr_url": github_result.get("pr_url"),
             "pr_number": github_result.get("pr_number"),
             "verification_result": ver_data,
+            "verification_state": {
+                "passed": "resolved",
+                "pending": "pending_settlement",
+                "failed": "failed",
+                "exhausted": "failed",
+                "not_due": "failed",
+                None: "unverified",
+            }[outcome],
         }
+        if outcome == "pending" and ver_row is not None and ver_row.settle_deadline:
+            res["reverify_after"] = ver_row.settle_deadline.isoformat()
         _record_approval_response(db, action_row, anchor, res)
         return build_response(data=res)
     finally:

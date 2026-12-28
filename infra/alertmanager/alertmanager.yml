@@ -1,0 +1,23 @@
+# Alertmanager routing: every firing demo alert goes to RISE ingestion (WS-2/WS-7).
+global:
+  resolve_timeout: 5m
+
+route:
+  group_by: ["alertname", "project"]
+  group_wait: 10s
+  group_interval: 30s
+  repeat_interval: 5m
+  receiver: "rise-webhook"
+
+receivers:
+  - name: "rise-webhook"
+    webhook_configs:
+      # host.docker.internal reaches the API running on the Docker host.
+      # Auth: the RISE Alertmanager verifier accepts ALERTMANAGER_WEBHOOK_SECRET
+      # via X-RISE-Secret header (preferred), Authorization: Bearer, or
+      # ?secret= query param. Alertmanager webhook_config cannot set arbitrary
+      # headers, so live delivery uses the ?secret= URL mode or the tiny relay
+      # in relay.example.yml; direct POSTs without the secret are rejected
+      # with 401 and nothing is ingested.
+      - url: "http://host.docker.internal:8000/api/v1/webhooks/alertmanager?secret=${ALERTMANAGER_WEBHOOK_SECRET}"
+        send_resolved: true

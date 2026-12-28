@@ -177,8 +177,16 @@ class RiskEngine:
             )
 
         except Exception as exc:
-            logger.warning("OPA request failed: %s", exc)
-            return self._fail_closed(f"OPA unreachable: {exc}")
+            # str(exc) is often empty for ConnectError/Timeout (bare OSError),
+            # which produced the cryptic "OPA request failed: " log. Log the
+            # repr (includes exception type) so the cause is diagnosable.
+            detail = str(exc) or repr(exc)
+            logger.warning(
+                "OPA request failed: %s (url=%s). Fail-closed: requires_approval=True.",
+                detail,
+                self.opa_base_url,
+            )
+            return self._fail_closed(f"OPA unreachable: {detail}")
 
     def evaluate_risk_local_fallback(
         self,

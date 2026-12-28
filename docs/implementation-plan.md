@@ -5,6 +5,17 @@
 **Repository:** `/mnt/c/Project/RISE`  
 **Implementation rule:** No application-code, infrastructure, dependency, migration, or configuration changes should be started from this plan until the project owner approves it.
 
+> **Status reconciliation (2026-12-13).** This file is a historical plan from
+> 2026-10-06, retained for context; `docs/implementation-progress.md` remains the
+> canonical status source. Several phases recorded here as pending have since
+> shipped and been verified against the code. In particular, **Phase 1 (durable
+> event-to-graph workers + PostgreSQL checkpoints)** and **Phase 2 (exact persisted
+> plan + grounded real-PR remediation)** are implemented: `run_worker.py` with a
+> fail-closed `PostgresSaver` (MemorySaver only on explicit local/test paths), and
+> `commit_remediation_to_github(validated_diff=...)` consuming the grounded diff
+> with plan-hash and `{repo}:{target_file}` resource-lock enforcement. Database
+> migrations are now at head `0013_project_insights` (not 0007).
+
 ## 1. Purpose
 
 This document records the current implementation state of RISE and defines the ordered work required to complete the remaining product, safety, integration, testing, and deployment work.
@@ -46,6 +57,9 @@ The current worktree contains extensive uncommitted changes. Those changes were 
 | Repository/status review | Completed | Current implementation and uncommitted work were inspected. |
 | Documentation/code reconciliation | Completed | Major known gaps and stale status claims were identified. |
 | `poetry run python scripts/run_unit_tests.py -q -o faulthandler_timeout=60` | Not runnable in this shell | `poetry` is not installed or available on `PATH`. The latest recorded repository result is 697 passed, 2 skipped, 17 deselected. |
+| `poetry run pytest` (spec-alignment suites, 2026-10-12) | Verified | Targeted suites green on SQLite (e.g. 48-test Phase-3 gate, 52-test Phase-2 gate); collection verified at 562 tests across `apps/api/tests`, `apps/agents/tests`, `packages/rise-core/tests` plus key root suites. Full-suite single-run timing is a CI-sharding concern. |
+| `pnpm --filter rise-dashboard test` + `build` (2026-10-12) | Verified | 24/24 vitest green; `next build` green on Next.js 15.5.24 (20 routes). |
+| Azure palette contrast (2026-10-14) | Verified statically + axe spec added | `tests/azure-contrast.test.ts` pins WCAG AA ≥ 4.5:1 in CI (white on `#155EEF`, body/secondary/status hues on page/card — 26/26 dashboard tests green). Full axe browser run is live-gated in `apps/dashboard/e2e/axe.spec.ts` (all core routes + explicit white-on-`#155EEF` check; needs served app + `@axe-core/playwright` + `RISE_LIVE_E2E=1`, same gate as `full-flow.spec.ts`). |
 | `pnpm --filter rise-dashboard test` | Dependency/install process was terminated by the shell timeout | A fresh dependency operation began and was killed after 180 seconds; this is not a test result. |
 | OPA policy tests | Not runnable from this shell | No local OPA executable was available. The latest recorded result is 19/19 passed with OPA 0.63.0. |
 | `git diff --check` | Existing worktree output is noisy | The current broad uncommitted diff contains line-ending/trailing-whitespace changes. This should be normalized or explicitly handled during baseline preparation. |

@@ -61,6 +61,7 @@ rise_dev.db
 .schemathesis/
 .hypothesis/
 *.log
+!eval/sample_security_logs/ssh_brute_force.log
 
 # Local debug & audit output files
 audit_analysis*.txt

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -150,7 +151,14 @@ def materialize_files(files: dict[str, str], workdir: str) -> int:
         if not isinstance(content, str) or not rel:
             continue
         normalized = Path(rel.replace("\\", "/"))
-        if normalized.is_absolute() or normalized.drive or ".." in normalized.parts:
+        posix = normalized.as_posix()
+        if (
+            normalized.is_absolute()
+            or normalized.drive
+            or ".." in normalized.parts
+            or re.match(r"^[A-Za-z]:", posix)
+            or posix.startswith("//")
+        ):
             continue
         target = Path(workdir) / normalized
         if not str(target.resolve()).startswith(str(Path(workdir).resolve())):

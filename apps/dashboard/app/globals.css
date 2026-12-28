@@ -3,11 +3,15 @@
 @import "tailwindcss/utilities";
 
 /* Fraunces (display), Hanken Grotesk (interface) and JetBrains Mono (technical
-   data) are loaded via next/font in app/layout.tsx and exposed as
+   data) are loaded via a runtime stylesheet in app/layout.tsx and exposed as
    --font-display / --font-body / --font-mono. */
 @import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap');
 
 :root {
+  --font-display: 'Fraunces', Georgia, serif;
+  --font-body: 'Hanken Grotesk', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
   /* Spec palette, verbatim (WS-5 light Azure rebrand). */
   --color-azure-primary: #155EEF;
   --color-azure-hover:   #1047C7;

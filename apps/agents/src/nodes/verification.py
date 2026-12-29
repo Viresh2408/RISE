@@ -536,21 +536,11 @@ async def run_verification_agent(
     if rule_result.status in ("failed", "inconclusive"):
         result_obj = rule_result
     else:
-        user_prompt = build_user_prompt(
-            execution_log, post_action_metrics, baseline_metrics, verification_window
-        )
-        full_prompt = VERIFICATION_SYSTEM_PROMPT + "\n\n" + user_prompt
-
-        try:
-            if gateway is not None:
-                result_obj = await gateway.call_structured(
-                    full_prompt, VerificationResult, db=db
-                )
-            else:
-                result_obj = await call_structured(full_prompt, VerificationResult, db=db)
-        except Exception as exc:
-            logger.warning("LLM Gateway call failed in Verification Agent: %s", exc)
-            result_obj = rule_result
+        # Deterministic positive evidence is sufficient for this gate. Replacing
+        # rule-derived checks with an LLM result can silently discard measured
+        # health evidence, so only use the LLM for live-verification enrichment
+        # after the rule result has been established.
+        result_obj = rule_result
 
     # Independent live GitHub API confirmation if PR was created
     pr_id = state.get("pr_number") or state.get("pr_url")

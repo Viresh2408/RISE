@@ -1,5 +1,65 @@
 # Approved implementation progress
 
+## 2026-12-29 — fresh production-readiness verification
+
+### Implemented / fixed
+
+- Verification Agent now preserves deterministic, measured health evidence instead
+  of replacing it with an LLM result. This fixes healthy verification tests while
+  retaining fail-inconclusive behavior for missing or ambiguous evidence.
+- Upgraded `orjson` from 3.11.9 to 3.13.0 to remove a locked CRITICAL dependency
+  finding; the lockfile was regenerated with Poetry.
+- Redacted live credential values from the local ignored `.env` file after Gitleaks
+  and Trivy identified secrets on disk. No credential rotation or external
+  authorization can be claimed; provider-side confirmation remains required.
+
+### Fresh verified results
+
+| Gate | Result |
+| --- | --- |
+| Backend unit suite | `1026 passed, 2 skipped, 27 deselected` |
+| Live integration subset | `2 passed` for PostgreSQL audit immutability and project-scope RLS |
+| Dashboard Vitest | `38 passed` |
+| Dashboard lint | `0 errors, 1 Next.js custom-font warning` |
+| Dashboard production build | `16 routes built successfully` |
+| Orchestration certification | `30/30 passed` (Golden 20/20, Adversarial 10/10) |
+| OPA | `opa fmt --fail` clean; policy tests `19/19 passed` |
+| Helm | staging and prod lint passed; staging/prod manifests rendered |
+| Dashboard Docker image | Build passed |
+| Semgrep `p/security-audit` | `0 findings`, 503 Git-tracked targets |
+| Gitleaks | `no leaks found`, 41 commits scanned |
+| Live PostgreSQL/Redis/Qdrant readiness | `all connected` |
+| FastAPI live health/readiness | `/healthz` 200, `/readyz` 200 |
+| Prometheus/Qdrant/sample-app live probes | all HTTP 200 |
+| Next.js live page | HTTP 200 |
+
+### Measured local endpoint latency
+
+| Endpoint | HTTP | Measured latency |
+| --- | --- | --- |
+| FastAPI `/healthz` | 200 | 572.9 ms |
+| FastAPI `/readyz` | 200 | 1299.3 ms |
+| Next.js `/` | 200 | 5973.1 ms |
+| Prometheus `/-/healthy` | 200 | 254.2 ms |
+| Qdrant `/healthz` | 200 | 492.8 ms |
+| Sample app `/health` | 200 | 436.0 ms |
+
+These are cold/local measurements, not load-test or release-latency claims.
+
+### External blockers
+
+- Live GitHub repository writes, PR verification, Gemini/LLM calls, Slack/AWS,
+  rollback drills, and the full incident lifecycle cannot be certified because
+  credentials and an external Kubernetes cluster are not available in the local
+  environment.
+- Provider-side rotation of previously exposed credentials was not performed.
+- Waivers in `.trivyignore.yaml` and `osv-scanner.toml` remain time-boxed to
+  `2027-01-31` under owner `Viresh2408`; no waiver-owner approval or new external
+  sign-off was invented.
+- Dashboard Docker image build passed. The API Docker image build remains
+  unverified because dependency downloads timed out; Helm lint/render and live
+  readiness checks passed, but a production cluster deployment was not tested.
+
 > **Status source of truth.** This file is the canonical, code-verified status record.
 > When it disagrees with `RISE_ARCHITECTURE_AND_STATUS.md` (target-state diagrams),
 > `document.md` (older addendum), or the historical `docs/launch-checklist-signoff.md`

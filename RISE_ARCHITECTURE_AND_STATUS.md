@@ -7,21 +7,22 @@
 
 ---
 
-> **⚠️ Current Implementation Status vs. Target Architecture — status note added 2026-09-29.**
+> **⚠️ Current Implementation Status vs. Target Architecture — refreshed 2026-12-29.**
 > This document mixes **target-state architecture** with **current implementation status**. Several "✅ implemented" lines below, and both Mermaid diagrams (§3, §4), describe the *intended* design rather than what the code does today. Where a diagram edge or an "implemented" line is contradicted here, **this note is the accurate description.**
 >
-> - **Canonical name.** Per `README.md` and `CLAUDE.md` the engine is **"Resilient Incident & Remediation System Engine."** The title on line 1 ("Reliability & Incident Self-Healing Engine") is an older variant, not the canonical name.
-> - **Ingestion does not auto-run the graph.** `stream:events` (Redis Streams) is **producer-only** — no consumer subscribes. Auto-running the orchestrator on ingestion is gated by `AUTO_RUN_AGENT_GRAPH` (default **off**; disabled under test/CI). The graph runs as an invoked library, not an alert-triggered pipeline. The `DEDUP --> ORCH` / `Trigger Agent Workflow` edges are target state.
+> - **Event consumption is durable; execution remains approval-gated.** `apps/agents/src/workers/event_consumer.py` consumes `stream:events` with a consumer group, reclaim, idempotency, DLQ, and `PostgresSaver`. Events may start the graph, but this never bypasses the risk decision or required human approval.
 > - **MCP servers are in-process, not isolated (ADR-001).** The four real servers (kubernetes, aws, github, slack) are imported via `sys.path.insert`, not run as isolated processes.
 > - **Both read-through MCP servers are implemented.** `mcp-observability` (real Prometheus/Loki/Alertmanager reads; unreachable raises honestly) and `mcp-knowledge` (read-only searches over Qdrant via `knowledge_service`; tenant-scoped with no cross-tenant fallback). The gateway dispatches their tools; only a genuinely missing server raises `ToolNotImplementedError`.
 > - **The gateway is a static Python allow-list, not OPA (ADR-002).** `evaluate_python_allowlist` is a hardcoded allow-list (defense-in-depth). **Real OPA/Rego runs upstream in the Risk Engine**, not "before any MCP tool execution." The `MCP_GW --> OPA --> MCP_*` edges (§3) and the execution-time "Check OPA Policy" step (§4) are target state.
-> - **The real PR path commits templated patches, not a grounded/validated LLM diff (ADR-004).** Real PRs are written by `github_service.commit_remediation_to_github`, which fetches the real file bytes then calls `apply_patch_to_text` — a **keyword/filename-matched, hardcoded** transform (with a comment-prepending fallback). **No LLM and no patch-validator run on this path.** The grounded + validated LLM diff exists only in the agent-graph path, which is not auto-triggered and routes to the `mcp-github` **simulation** fixture. Bridging them is tracked as **P0-1 (pending)**.
-> - **Security actions and post-remediation metrics are simulated.** Security responses (`block_ip_address`, `isolate_host`, `revoke_session_token`, …) are audited **no-ops**, and the verifier's `post_action_metrics` (`health_status: "200 OK"`, `error_rate: 0.0`) are **hardcoded sentinels** in `approve_action`, not fetched live. The §4 "Poll Health Checks & Golden Metrics → Error Rate 0%" step is synthetic.
-> - **Runtime footprint.** Celery runs a **single** beat task (`check_approval_sla_timeout_task`), not the LangGraph workers. The `apps/agents` container is **liveness-only** (compiles the graph as a fail-loud check; serves `/healthz`); it does **not** accept incident traffic.
+> - **The canonical GitHub write path uses grounded, validated diffs (ADR-004).** `approve_action` calls `github_service.commit_remediation_to_github`, which rechecks the approved plan hash, locks the target resource, and commits the validated LLM diff grounded in the current GitHub file. `packages/mcp-servers/mcp-github` remains a simulation fixture.
+> - **Remediation evidence is project-scoped.** Project-scoped verification remeasures live Prometheus signals after the settle window; stale or unavailable telemetry fails verification and triggers the configured rollback path. Security actions such as `block_ip_address` remain audited no-ops.
+> - **Runtime footprint.** The API lifespan starts the durable event consumer for local development; the deployed worker runs `apps/agents/src/workers/run_worker.py` and sets `EVENT_CONSUMER_ENABLED=0` on API replicas to prevent competing consumers. Celery Beat handles the approval-SLA task.
 > - **LLM providers.** Only **Gemini, OpenAI, Ollama, Groq** adapters exist (`llm_gateway/providers.py`). "Anthropic" / "Claude" / "Bedrock" references below are **not** implemented.
-> - **Test count unverified.** The "560+ tests" figure (§2.1) is **not** independently verified in this pass.
+> - **Latest local verification (2026-12-29):** backend unit suite `1030 passed, 2 skipped, 27 deselected`; dashboard tests `38 passed`; OPA `19/19 passed`; staging/prod Helm lint passed; both Docker images built. Semgrep and Gitleaks passed; Trivy config/filesystem gates passed under the existing waivers. These are local results, not GitHub Actions status.
+> - **Current dependency gate:** OSV reports one unwaived HIGH, `GHSA-gxwc-9pfr-x84p`, affecting `orjson 3.13.0` (no fixed PyPI release available at verification). It is deliberately not waived; this is a merge blocker.
+> - **CI status for `0a57c92`: BLOCKED.** The `gh` CLI was unavailable, so GitHub Actions runs and job logs were not inspected.
 >
-> **2026-10-14 hardening addendum (recommended-order items 1–6, uncommitted worktree):**
+> **2026-10-14 hardening addendum (recommended-order items 1–6):**
 > - **WS-7 bounded + project-validated**: transient failures are delivery-counted and DLQ'd after `EVENTS_MAX_DELIVERIES` (strict, acked); the consumer validates persisted tenant/project/event rows before any graph run; no request-time direct graph trigger remains (lifespan consumer only).
 > - **Project-aware ingestion**: webhooks resolve project first (hint → repo match → single-project fallback); project-enabled tenants with no match are DLQ'd (`project_unresolved`) — no new project-less incidents. Detection-loop incidents publish `event_id` + `project_id` to `stream:events`.
 > - **Telemetry heartbeat**: each detection cycle persists one `HealthSnapshot` aggregate per monitored project; Alertmanager secret accepted via header, bearer, or `?secret=` plus relay example.
@@ -35,7 +36,7 @@
 > - *"The real PR path commits templated patches"* (P0-1): closed — `commit_remediation_to_github` accepts the validated LLM diff; target file resolved from root-cause evidence, no default.
 > - *"Post-remediation metrics are hardcoded sentinels"*: closed for project-scoped incidents — live Prometheus re-measurement after a settle window (scrape_interval + alert `for:` + margin); unreachable/stale forces failed + rollback. Simulated security actions remain audited no-ops by design.
 > - *Dashboard*: Next.js **15.5.24**, light-Azure theme, project-nested routes (`/projects`, `/projects/new`, `/projects/[id]` + services/deployments/metrics/logs/insights/settings).
-> - *Test count*: collection verified at **562 tests** across `apps/api/tests`, `apps/agents/tests`, `packages/rise-core/tests` plus key root suites (2026-10-12; full-suite single-run timing is a CI-sharding concern, not a count concern).
+> - *Test count*: collection was verified at **562 tests** on 2026-10-12; the latest executed backend suite is recorded above.
 
 ---
 
@@ -56,11 +57,11 @@
 
 2. **Multi-Agent Nodes & Decision Engines (`apps/agents/src/nodes/` & `engines/`)**:
    - **Context Builder**: Correlates alerts, Git commits, PR diffs, Slack threads, and CMDB service topologies.
-   - **Investigation Node**: Forms ranked root-cause hypotheses from the gathered context via the LLM gateway. *(There is no observability MCP server today — log/metric enrichment via MCP is target state; see the status note above.)*
+   - **Investigation Node**: Forms ranked root-cause hypotheses from gathered context via the LLM gateway; live Prometheus/Loki/Alertmanager reads are available through the observability MCP server.
    - **Root Cause Engine**: Hypothesis formulation against recent deployments, code changes, and infrastructure anomalies.
    - **Impact Analyzer**: Computes blast radius, affected downstream services, tenant tiers, and SLO breaches.
    - **Action Planner & Risk Engine**: Generates targeted remediation steps (Kubernetes pod restart, deployment rollback, config patch, autoscaling, GitHub PR revert), calculating risk score (0–100) and confidence score (0–1.0).
-   - **Verification Node**: Hybrid rule-based health/metric evaluation with LLM fallback verdict; triggers rollback on failure. *(On the current `approve_action` path the post-action metrics are hardcoded sentinels, not fetched live — see the status note above.)*
+   - **Verification Node**: Hybrid rule-based health/metric evaluation with an LLM fallback verdict; project-scoped remediation remeasures Prometheus after the settle window and fails closed on stale or unavailable telemetry.
 
 3. **Security & Guardrail Middleware (`packages/rise-core/mcp_client/`)**:
    - **Policy Gate**: The MCP gateway enforces a **static Python allow-list** (`evaluate_python_allowlist`) that blocks non-allow-listed tools and unsafe arguments (defense-in-depth). **Real OPA/Rego evaluation (`policies/guardrails/rego/safety.rego`) runs upstream in the Risk Engine**, not at MCP dispatch time (ADR-002).
@@ -97,7 +98,7 @@
    - **Knowledge MCP** *(implemented 2026-10-12: read-through `search_similar_incidents`/`search_runbooks` over Qdrant via `knowledge_service`; unreachable backend raises honestly; tenant-scoped with no cross-tenant fallback)*.
 
 8. **Comprehensive Testing & Evaluation Suite**:
-   - **Automated test suite** covering unit, integration, chaos resilience, security injection, and schema compliance. *(Collection verified 2026-10-12 at 562 tests across the main suites.)*
+   - **Automated test suite** covers unit, integration, chaos resilience, security injection, and schema compliance. Latest local result: backend `1030 passed, 2 skipped, 27 deselected`; dashboard `38 passed`.
    - **Phase 5 Eval Suite (`eval/run_eval.py`)**: 20 Orchestration Certification Scenarios (100% state-machine routing certification; distinct from the separate Live RCA Benchmark Pilot in `eval/rca_judge.py`) and 10 Adversarial Injection Scenarios (0 false auto-approvals).
 
 ---
@@ -114,7 +115,7 @@ The codebase is built with dual-mode support: **Mock/Emulated Mode (Local/Test)*
 | **LLM Inference** | Mock deterministic responses / local Ollama / Groq / OpenAI / Gemini. *(No Anthropic or Bedrock adapter exists — `llm_gateway/providers.py` implements Groq, OpenAI, Gemini, Ollama only.)* | Requires production LLM API keys (`GROQ_API_KEY`, `GEMINI_API_KEY`, or `OPENAI_API_KEY`). |
 | **Kubernetes MCP** | Local Kubernetes mock responses & simulated cluster failure recovery. | Requires live `KUBECONFIG` / in-cluster ServiceAccount token with RBAC permissions. |
 | **Slack Interactive Approval** | Simulated webhook loop and mock block-kit card payloads. | Requires registered Slack App with `SLACK_BOT_TOKEN` and `SLACK_SIGNING_SECRET`. |
-| **GitHub Automated PR / Reverts** | Real PR writes via `github_service` when `GITHUB_TOKEN` is present (fails closed without one); the `mcp-github` server is a simulation fixture (ADR-004). The committed patch is **templated** (`apply_patch_to_text`), not an LLM-generated diff (P0-1 pending). | Requires installed GitHub App / Personal Access Token (`GITHUB_TOKEN`, `GITHUB_APP_ID`). |
+| **GitHub Automated PR / Reverts** | The canonical `github_service` path commits the grounded, validated LLM diff after plan-hash verification and resource locking; `mcp-github` remains a simulation fixture (ADR-004). | Requires an authorized GitHub App / Personal Access Token and target repository. |
 | **CloudWatch / AWS Remediations** | Mock Boto3 client & SNS validation harness. | Requires AWS IAM credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`). |
 
 ---
@@ -124,17 +125,17 @@ The codebase is built with dual-mode support: **Mock/Emulated Mode (Local/Test)*
 1. **Live Multi-Cloud Kubernetes Cluster Execution**: In an unconfigured environment, attempting live pod restart or deployment rollout against a physical k8s cluster fails unless valid cluster credentials are supplied in `.env`.
 2. **Real Slack End-to-End Interactivity Without Public Tunnel**: Slack cannot dispatch interactive button webhooks to `localhost:8000` without an ingress controller or tunnel (e.g., ngrok/Cloudflare Tunnel).
 3. **Automated Continuous Learning Loop from Human Edits**: While post-mortems are generated and saved to the knowledge store, online automated reinforcement weight updating for risk scoring based on manual engineer overrides is currently a planned post-v1 feature.
-4. **Alert-Triggered Autonomous Pipeline**: Ingestion writes to the `stream:events` Redis Stream, but **no consumer subscribes** and `AUTO_RUN_AGENT_GRAPH` defaults off (disabled under test/CI). The orchestrator runs as an invoked library, not automatically on alert arrival.
-5. **Grounded/Validated Diff on the Real PR Path**: `commit_remediation_to_github` commits a **templated** patch (`apply_patch_to_text`) — no LLM, no patch-validator. The grounded + validated LLM diff lives only in the (not-auto-triggered) agent-graph path, which targets the `mcp-github` simulation. Bridging them is **P0-1 (pending)**.
+4. **Production/staging certification**: the durable `stream:events` consumer can start the graph, but an authorized external repository, cluster, and live telemetry are still required to certify the complete production workflow. Approval gates remain mandatory.
+5. **External GitHub remediation verification**: the canonical path is grounded and validated, but live branch/PR creation and independent post-PR verification have not been certified in this environment.
 6. **Observability & Knowledge MCP Servers**: both implemented as read-through servers (`mcp-observability`: real Prometheus/Loki/Alertmanager reads; `mcp-knowledge`: tenant-scoped Qdrant searches). Unreachable backends raise honestly; no synthetic data.
-7. **Simulated Security Actions & Post-Remediation Metrics**: Security responses (`block_ip_address`, `isolate_host`, `revoke_session_token`, …) are audited no-ops, and the verifier's `post_action_metrics` are hardcoded sentinels (`health_status: "200 OK"`, `error_rate: 0.0`) rather than live-fetched telemetry.
+7. **Simulated security actions**: responses such as `block_ip_address`, `isolate_host`, and `revoke_session_token` are audited no-ops. Project-scoped remediation verification uses live Prometheus measurements; other unconfigured targets remain unverified.
 8. **Execution-Time OPA**: OPA is evaluated upstream in the Risk Engine only; the MCP gateway's runtime check is a static Python allow-list, not an OPA call (ADR-002).
 
 ---
 
 ## 3. High-Level System Architecture Diagram
 
-> **Target-state diagram.** This shows the *intended* architecture. Per the status note near the top, several edges below are not wired today — notably `DEDUP --> ORCH` (no `stream:events` consumer; `AUTO_RUN_AGENT_GRAPH` off) and `MCP_GW --> OPA --> MCP_*` (the gateway runs a static Python allow-list; real OPA is upstream in the Risk Engine, ADR-002). The `MCP_OBS` node and the knowledge MCP server are implemented read-through servers.
+> **Target-state diagram.** This shows the *intended* architecture. The durable `stream:events` consumer is implemented; graph execution remains subject to risk decisions and human approval. `MCP_GW --> OPA --> MCP_*` is not wired at dispatch time: the gateway uses a static Python allow-list while real OPA runs upstream in the Risk Engine (ADR-002). Observability and knowledge MCP are implemented read-through servers.
 
 ```mermaid
 graph TB
@@ -244,7 +245,7 @@ graph TB
 
 ## 4. End-to-End Data Flow & Incident Lifecycle
 
-> **Target-state sequence.** This is the *intended* end-to-end lifecycle. Per the status note near the top, the current build differs: ingestion does **not** auto-trigger the graph (no `stream:events` consumer; `AUTO_RUN_AGENT_GRAPH` off), the "Check OPA Policy" step at execution time is a static Python allow-list (real OPA is upstream in the Risk Engine, ADR-002), the committed patch on the real PR path is templated (`apply_patch_to_text`, not a grounded/validated LLM diff — P0-1), and the closing health/golden-metric poll uses hardcoded sentinel metrics, not live telemetry.
+> **Target-state sequence.** This is the *intended* end-to-end lifecycle. The durable event consumer and grounded/validated GitHub write path are implemented, but external production E2E remains unverified. Graph execution still requires the risk decision and human approval when policy requires it. OPA is evaluated upstream in the Risk Engine, not at MCP dispatch; project-scoped verification remeasures live Prometheus after the settle window.
 
 ```mermaid
 sequenceDiagram

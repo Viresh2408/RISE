@@ -80,6 +80,7 @@ import uuid
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel
@@ -590,7 +591,9 @@ _TRANSIENT_MARKERS = _RATE_LIMIT_MARKERS + (
     "connection reset",
     "connection error",
 )
-_RETRY_AFTER_RE = re.compile(r"retry[-_ ]?after[\"':= ]+(\d+(?:\.\d+)?)", re.IGNORECASE)
+_RETRY_AFTER_RE = re.compile(
+    r"retry[-_ ]?after[\"':= ]+([^\r\n;]+)", re.IGNORECASE
+)
 
 
 def _classify_llm_error(exc: BaseException) -> Tuple[bool, bool]:
@@ -605,8 +608,21 @@ def _classify_llm_error(exc: BaseException) -> Tuple[bool, bool]:
 def _retry_after_seconds(exc: BaseException) -> float:
     parts = [str(exc), str(exc.__cause__ or "")]
     parts.extend(str(e) for e in getattr(exc, "last_errors", []) or [])
-    matches = _RETRY_AFTER_RE.findall(" ".join(parts))
-    return min(120.0, max(float(m) for m in matches)) if matches else 0.0
+    delays: List[float] = []
+    for match in _RETRY_AFTER_RE.findall(" ".join(parts)):
+        value = match.strip().strip("\"'")
+        try:
+            delay = float(value)
+        except ValueError:
+            try:
+                retry_at = parsedate_to_datetime(value)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if retry_at.tzinfo is None:
+                retry_at = retry_at.replace(tzinfo=timezone.utc)
+            delay = (retry_at - datetime.now(timezone.utc)).total_seconds()
+        delays.append(max(0.0, delay))
+    return min(120.0, max(delays)) if delays else 0.0
 
 
 class _PacedGateway:
@@ -1005,17 +1021,20 @@ async def run_benchmark(
 
     sem = asyncio.Semaphore(max(1, concurrency))
 
+    def _retry_metadata(scenario_id: int) -> Tuple[int, bool]:
+        if paced is None:
+            return 0, False
+        stats = paced.retries_by_scenario.get(scenario_id, {})
+        return int(stats.get("count", 0)), bool(stats.get("rate_limited", False))
+
     async def _run_one(scenario: Dict[str, Any]) -> Tuple[RubricScore, List[str]]:
         async with sem:
             token = _current_scenario.set(scenario["id"])
             lines: List[str] = [f"\n  [{scenario['id']:02d}/{BENCHMARK_N}] {scenario['title']}"]
             t0 = time.monotonic()
             usage_start = len(usage_events)
-            retry_stats = (
-                paced.retries_by_scenario.get(scenario["id"], {}) if paced else {}
-            )
-            retry_count = int(retry_stats.get("count", 0))
-            saw_rate_limit = bool(retry_stats.get("rate_limited", False))
+            retry_count = 0
+            saw_rate_limit = False
             try:
                 state = await _run_agents_on_scenario(scenario, gateway)
                 latency_ms = int((time.monotonic() - t0) * 1000)
@@ -1065,6 +1084,7 @@ async def run_benchmark(
                             c and c.lower() in corpus for c in judge_citations
                         ) if judge_citations else False
 
+                retry_count, saw_rate_limit = _retry_metadata(scenario["id"])
                 score = RubricScore(
                     scenario_id=scenario["id"],
                     title=scenario["title"],
@@ -1110,6 +1130,7 @@ async def run_benchmark(
                 lines.append(f"       Result        : {result_str}")
                 return score, lines
             except Exception as exc:  # noqa: BLE001 — report failed scenario, keep going
+                retry_count, saw_rate_limit = _retry_metadata(scenario["id"])
                 _, is_rate = _classify_llm_error(exc)
                 is_rate = is_rate or saw_rate_limit
                 latency_ms = int((time.monotonic() - t0) * 1000)

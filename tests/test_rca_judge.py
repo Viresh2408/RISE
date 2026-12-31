@@ -580,6 +580,11 @@ def test_classify_llm_error_detects_rate_limits_in_last_errors():
     assert transient is True
     assert is_rate is True
     assert _retry_after_seconds(exc) == pytest.approx(17.0)
+    retry_date = AllProvidersFailedError(
+        attempted=["gemini"],
+        last_errors=["upstream 429; Retry-After: Wed, 21 Oct 2099 07:28:00 GMT"],
+    )
+    assert _retry_after_seconds(retry_date) == 120.0
 
     permanent = AllProvidersFailedError(
         attempted=["gemini"], last_errors=["401 API_KEY_INVALID"]
@@ -623,6 +628,50 @@ def test_paced_gateway_retries_rate_limits_with_backoff(monkeypatch):
     assert slept[0] >= 2.0 and slept[2] >= 4.0
     assert gw.retries_by_scenario[4]["count"] == 2
     assert gw.retries_by_scenario[4]["rate_limited"] is True
+
+
+def test_benchmark_report_includes_retries_from_calls(monkeypatch):
+    class _RetryingGateway:
+        def __init__(self):
+            self.usage_events = []
+            self.calls = 0
+
+        async def call_structured(self, prompt, schema, db=None):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("upstream 429 rate limit; Retry-After: 1")
+            return object()
+
+    gateway = _RetryingGateway()
+
+    async def _fake_run_agents(scenario, wrapped_gateway):
+        await wrapped_gateway.call_structured("prompt", dict)
+        return _passing_state_for(scenario)
+
+    async def _fake_sleep(_seconds):
+        return None
+
+    monkeypatch.setattr("eval.rca_judge._build_live_gateway", lambda p, m: gateway)
+    monkeypatch.setattr("eval.rca_judge._run_agents_on_scenario", _fake_run_agents)
+    monkeypatch.setattr("eval.rca_judge.asyncio.sleep", _fake_sleep)
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        result = asyncio.run(run_benchmark(
+            run_id="retry-metadata",
+            live=True,
+            provider="gemini",
+            model="fake-model",
+            artifacts_dir=tmp_dir,
+            scenario_ids=[4],
+            min_interval_s=0,
+            base_backoff_s=0.1,
+        ))
+        with open(os.path.join(tmp_dir, "rca-benchmark-report.json")) as f:
+            data = json.load(f)
+
+    assert result is True
+    assert data["scores"][0]["retry_count"] == 1
+    assert data["scores"][0]["rate_limited"] is True
 
 
 def test_run_benchmark_subset_never_release_eligible(monkeypatch):

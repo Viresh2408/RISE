@@ -916,6 +916,7 @@ def _build_arg_parser() -> "argparse.ArgumentParser":
             "  python eval/run_eval.py --mode orchestration\n"
             "  python eval/run_eval.py --mode rca\n"
             "  python eval/run_eval.py --mode rca --live --provider gemini --model gemini-1.5-pro\n"
+            "  python eval/run_eval.py --mode rca --live --provider gemini --model gemini-2.5-flash --concurrency 1 --min-interval 5 --max-retries 6 --base-backoff 2\n"
             "  python eval/run_eval.py --mode all\n"
         ),
     )

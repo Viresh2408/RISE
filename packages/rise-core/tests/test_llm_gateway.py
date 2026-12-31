@@ -28,6 +28,7 @@ import json
 from typing import Any, Sequence
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 from pydantic import BaseModel
 
@@ -57,6 +58,20 @@ _INVALID_JSON = '{"cause": "missing confidence field"}'   # fails Pydantic valid
 _MALFORMED_JSON = "not json at all"
 
 _PROMPT = "What caused the incident?"
+
+
+def test_provider_error_preserves_retry_after_header():
+    request = httpx.Request("POST", "https://provider.invalid/generate")
+    response = httpx.Response(
+        429, headers={"Retry-After": "17"}, request=request
+    )
+    original = httpx.HTTPStatusError(
+        "rate limited", request=request, response=response
+    )
+
+    error = ProviderError("gemini", original)
+
+    assert "Retry-After: 17" in str(error)
 
 
 def _make_config(

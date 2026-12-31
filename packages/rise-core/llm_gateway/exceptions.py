@@ -29,9 +29,13 @@ class ProviderError(LLMGatewayError):
         self.provider_name = provider_name
         self.original = original
         self.timeout = timeout
-        super().__init__(
-            f"[{provider_name}] {'Timeout' if timeout else 'Provider'} error: {original}"
-        )
+        message = f"[{provider_name}] {'Timeout' if timeout else 'Provider'} error: {original}"
+        response = getattr(original, "response", None)
+        headers = getattr(response, "headers", None)
+        retry_after = headers.get("Retry-After") if headers is not None else None
+        if retry_after:
+            message += f"; Retry-After: {retry_after}"
+        super().__init__(message)
 
 
 class StructuredOutputError(LLMGatewayError):

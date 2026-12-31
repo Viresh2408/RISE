@@ -1,5 +1,5 @@
 # Time-boxed dependency CVE risk acceptance - see docs/reports/phase5-dependency-risk-acceptance.md
-# Named owner: Viresh2408 | Expires: 2027-01-31 | Re-review required before expiry.
+# Waiver owner: [blank pending authorized sign-off] | Expires: 2027-01-31 | Re-review required before expiry.
 # Waivers apply only to findings in the Phase 5 lockfile scan; new CRITICAL/HIGH findings are not covered.
 vulnerabilities:
   - id: CVE-2024-34351

@@ -1,8 +1,21 @@
 ﻿# Phase 6 ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â Final Production Readiness Certification
 
-**Verdict: NOT PRODUCTION READY.** Static security gates pass locally and a genuine local live E2E + performance drill passed against the real local Docker stack, but production/staging live E2E, RCA release-gate expansion, and production performance verification remain unmet; waiver-owner sign-off is recorded per user instruction (Gemini key kept per user decision; rotation not performed). No new features were added; one ADR-009 durability defect found during the live drill was fixed in `apps/agents/src/workers/event_consumer.py` with a regression test.
+**Verdict: NOT PRODUCTION READY.** Static security gates pass locally and a genuine local live E2E + performance drill passed against the real local Docker stack, but production/staging live E2E, RCA release-gate expansion, production performance verification, provider-key rotation, and waiver-owner sign-off remain unmet. No waiver approval is recorded. No new features were added; one ADR-009 durability defect found during the live drill was fixed in `apps/agents/src/workers/event_consumer.py` with a regression test.
 
 Audit basis: `C:\Project\RISE`, branch `feat/spec-alignment`, local CI-equivalent gate run and live local stack drill on 2026-12-24. No synthetic fixtures are presented as production evidence. No secret values are displayed, logged, or committed.
+
+## 2026-12-29 verification update
+
+The 2026-12-24 results below are historical evidence, not the latest dependency
+gate status. Subsequent local verification passed Semgrep `p/security-audit`,
+Gitleaks (42 commits), Trivy config (0 misconfigurations), and the Trivy
+filesystem CRITICAL/HIGH gate under the existing waivers. It also found one
+new, unwaived OSV HIGH: `GHSA-gxwc-9pfr-x84p` affects `orjson 3.12.0` through
+`3.13.0`; no fixed PyPI release was available. The previously locked `3.11.9`
+had known CRITICAL advisories and was not restored. No waiver was added.
+Accordingly the OSV dependency gate is currently **FAIL**, and production
+clearance remains blocked. API and dashboard Docker image builds passed;
+the API image was smoke-tested with CPU-only Torch (`2.13.0+cpu`).
 
 ## 1. Completed blockers
 
@@ -26,8 +39,8 @@ Audit basis: `C:\Project\RISE`, branch `feat/spec-alignment`, local CI-equivalen
 
 | ID | Status | Reason |
 |---|---|---|
-| D2 - GEMINI_API_KEY rotation | **USER DECISION: KEEP EXISTING KEY** | User explicitly instructed to keep the existing Gemini key. No rotation/revocation performed. Fingerprint unchanged from Phase 5 (SHA256_PREFIX C5DE12839A9F) and header auth probe still returns HTTP 200 (no secret printed). plan.md:426 rotation remains unmet by explicit user decision (accepted risk). |
-| D3 - Waiver owner sign-off | **PASS** | Owner `Viresh2408` (derived from git identity) signed off on `2026-12-27` via `git:feat/spec-alignment@1af956f` in `.trivyignore.yaml`, `osv-scanner.toml`, and `docs/reports/phase6-waiver-inventory.md`. |
+| D2 - Provider key rotation | **BLOCKED** | Provider-side rotation is an external action and was not verified in this pass. Do not place key material in the repository. |
+| D3 - Waiver owner sign-off | **BLOCKED** | No authorized owner or sign-off is recorded; owner and approval fields are intentionally blank pending human review. |
 | D11 ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â RCA release gate | **BLOCKED** | Latest full live pilot `eval/artifacts/9f19bf88`: n=20 (`< 50`), 16/20 PASS (80.0%, Wilson CI 58.4ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“91.9%), 4 strict misses (`7`, `13`, `17`, `20`), 0/20 human peer-reviewed, `release_eligible=false`. No rubric loosening. |
 | D12 ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â Production/staging live E2E | **BLOCKED** | No authorized target remediation repository (`GITHUB_REPOSITORY` unset), no staging/prod cluster (`STAGING_KUBE_CONFIG`/`PROD_KUBE_CONFIG` unset), no production Prometheus/Loki/Alertmanager or website health targets, and local `.env` sets `RISE_TEST_MODE=1` (JWT signature verification disabled). The local stack drill is genuine local evidence, **not** production/staging E2E; actual remediation execution, independent verification, and incident resolution require an authorized real repo and live sources. |
 | D13 ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â Production/staging performance | **NOT TESTED (BLOCKED)** | Local API/detection/RCA/concurrency/resource measurements exist, but production/staging workload, concurrent incident handling, remediation/verification duration, and failure recovery on real infrastructure are unmeasured. |
@@ -53,7 +66,7 @@ Audit basis: `C:\Project\RISE`, branch `feat/spec-alignment`, local CI-equivalen
 - `.trivyignore.yaml`: 81 IDs, all `expired_at: 2027-01-31`.
 - `osv-scanner.toml`: 66 `[[IgnoredVulns]]`, all `ignoreUntil = 2027-01-31`, each with `reason` referencing `docs/reports/phase5-dependency-risk-acceptance.md`.
 - Expiration limit (`<= 2027-01-31`): **PASS**.
-- Named, authorized owner + documented sign-off: **PASS** - `Viresh2408` on `2026-12-27` (`git:feat/spec-alignment@1af956f`).
+- Named, authorized owner + documented sign-off: **BLOCKED** - owner and sign-off fields intentionally blank pending authorized human review.
 - Fail-closed behavior for expired or unapproved waivers: **PASS** (empirical results in `docs/reports/phase6-waiver-inventory.md`, evidence `gate_*.json` and `gate_osv_*.json` in `C:\Users\Viresh-\AppData\Local\Temp\opencode\`).
 - Accepted-risk underlying advisories: `osv-scanner` `29` vulnerable package/version entries (`8 CRITICAL`, `8 HIGH`, `12 MODERATE`, `1 LOW`) in `poetry.lock`/`pnpm-lock.yaml`; Trivy `85` CRITICAL/HIGH findings across `poetry.lock`, `pnpm-lock.yaml`, `apps/dashboard/package-lock.json`, `.opencode/package-lock.json`.
 
@@ -69,7 +82,7 @@ Local live stack (Docker Desktop, RISE Postgres/Redis/Qdrant/Prometheus `:9091`/
 | AI investigation and RCA | **PASS (honest)** ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â `run_incident` `51.19ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“63.72 s`, Gemini succeeded after Groq `404 Not Found` and transient Gemini `503` errors; `root_cause.insufficient_evidence=true`, confidence `0.5`, `context_completeness_pct: 75` with github/logs/metrics/slack_history missing; `GITHUB_REPO` skip honest; missing `slack_sdk` surfaced honestly | **BLOCKED** ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â no production sources; RCA release gate D11 open |
 | Grounded remediation planning | **PASS (fail-closed)** ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â `risk_tier=critical`, `requires_approval=true`, `action_type=escalate_to_human`, `requires_manual_plan=true` | **BLOCKED** ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â requires live GitHub file fetch on authorized repo |
 | Human approval and policy enforcement | **PASS** ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â OPA unreachable (`ConnectTimeout` to `localhost:8181`) ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ `requires_approval=True`; with `opa run --server policies/` (`/health` `200`), real OPA evaluation also required approval; graph paused at `await_human` (`approval_required`) | **BLOCKED** ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â no live OPA + approval anchor |
-| Actual remediation execution | **NOT TESTED (BLOCKED)** ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â no PR/commit path authorized; `requires_manual_plan=true` | **BLOCKED** ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â must not run drill against `Viresh2408/RISE` without authorization |
+| Actual remediation execution | **NOT TESTED (BLOCKED)** ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â no PR/commit path authorized; `requires_manual_plan=true` | **BLOCKED** ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â do not run the drill against an external repository without authorization |
 | Independent verification | **NOT TESTED (BLOCKED)** ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â no PR to verify; settled Prometheus post-remediation re-measure not reached | **BLOCKED** ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â no live telemetry settle window |
 | Incident resolution and audit persistence | **PASS** ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â `scripts/verify_chain.py --tenant-id f4d6f410-fcf6-4eaf-b981-dd2b9de1feed` exit `0`, `SUCCESS: Audit log hash chain ... is VALID` | **BLOCKED** ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â no production Postgres/audit chain |
 | Live website health monitoring | **PASS** ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â monitored `:8006/health` via `health-poller` produced real incident signal; dashboard `GET http://127.0.0.1:3000/` returned `200` (`61427` bytes, `42.8 s` cold compile) | **BLOCKED** ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â no production website/health target |
@@ -91,10 +104,10 @@ Measured on the **local live stack only** (real API/Postgres/Prometheus/containe
 
 ## 7. Deployment readiness assessment
 
-**NOT PRODUCTION READY.** Static gates are green and local live E2E/performance steps passed, but all four external certification prerequisites remain open:
+**NOT PRODUCTION READY.** Static gates are green and local live E2E/performance steps passed, but external certification prerequisites remain open:
 
-1. **D2** - `GEMINI_API_KEY`: user instructed to keep the existing key (no rotation/revocation performed). Prior rotation recommendation remains recorded as accepted risk.
-2. **D3** - signed off by `Viresh2408` on `2026-12-27` via `git:feat/spec-alignment@1af956f` (derived dynamically via `scripts/sign_phase6_waivers.py`); PASS.
+1. **D2** - provider-key rotation/revocation remains an external action; it was not performed or verified in this pass.
+2. **D3** - waiver owner and sign-off fields remain blank; no approval is recorded.
 3. **D12** ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â designate an authorized real GitHub repository and real Prometheus/Loki/Alertmanager and website health targets on staging, then execute the 9-step live E2E flow (including grounded remediation, human approval, actual PR execution, independent verification, and resolution) with real audit-chain verification.
 4. **D13** ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â run the performance workload against that live environment and record environment, workload, sample size, method, and measured results.
 5. **D11 / CI access** ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â complete n>=50 peer-reviewed RCA scenarios at >=80% strict accuracy, and verify the private EKS runner network path.

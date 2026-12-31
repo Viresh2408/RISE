@@ -1,4 +1,4 @@
-# Approved implementation progress
+# Implementation progress and verification
 
 ## 2026-12-29 — fresh production-readiness verification
 
@@ -7,8 +7,10 @@
 - Verification Agent now preserves deterministic, measured health evidence instead
   of replacing it with an LLM result. This fixes healthy verification tests while
   retaining fail-inconclusive behavior for missing or ambiguous evidence.
-- Upgraded `orjson` from 3.11.9 to 3.13.0 to remove a locked CRITICAL dependency
-  finding; the lockfile was regenerated with Poetry.
+- Updated the transitive `orjson` lock from 3.11.9 to 3.13.0 during dependency
+  remediation; see the 2026-12-31 recheck below. Current OSV metadata still marks
+  an existing CRITICAL advisory as affecting 3.13.0 (covered by the pre-existing
+  waiver), so this is not a clean upstream fix.
 - Redacted live credential values from the local ignored `.env` file after Gitleaks
   and Trivy identified secrets on disk. No credential rotation or external
   authorization can be claimed; provider-side confirmation remains required.
@@ -17,21 +19,59 @@
 
 | Gate | Result |
 | --- | --- |
-| Backend unit suite | `1026 passed, 2 skipped, 27 deselected` |
+| Backend unit suite | `1030 passed, 2 skipped, 27 deselected` |
 | Live integration subset | `2 passed` for PostgreSQL audit immutability and project-scope RLS |
 | Dashboard Vitest | `38 passed` |
 | Dashboard lint | `0 errors, 1 Next.js custom-font warning` |
-| Dashboard production build | `16 routes built successfully` |
+| Dashboard production build | `16 static pages generated; 25 route entries` |
 | Orchestration certification | `30/30 passed` (Golden 20/20, Adversarial 10/10) |
 | OPA | `opa fmt --fail` clean; policy tests `19/19 passed` |
 | Helm | staging and prod lint passed; staging/prod manifests rendered |
 | Dashboard Docker image | Build passed |
+| API Docker image | Build passed; CPU-only Torch runtime smoke passed (`2.13.0+cpu`, CUDA unavailable) |
+| CI run at `0a57c92` | **BLOCKED**: `gh` CLI is unavailable in this environment |
 | Semgrep `p/security-audit` | `0 findings`, 503 Git-tracked targets |
-| Gitleaks | `no leaks found`, 41 commits scanned |
+| Trivy config | `0 misconfigurations` across 30 detected configuration files |
+| Trivy filesystem gate | `0 unwaived CRITICAL/HIGH`; existing time-boxed waivers were applied |
+| OSV CRITICAL/HIGH gate | **FAIL**: 1 unwaived HIGH, `GHSA-gxwc-9pfr-x84p` in `orjson 3.13.0`; no fixed PyPI release was available at scan time |
+| Gitleaks | `no leaks found`, 42 commits scanned |
 | Live PostgreSQL/Redis/Qdrant readiness | `all connected` |
 | FastAPI live health/readiness | `/healthz` 200, `/readyz` 200 |
 | Prometheus/Qdrant/sample-app live probes | all HTTP 200 |
 | Next.js live page | HTTP 200 |
+
+### API image and dependency-scan follow-up
+
+- The previous Linux dependency-install stage took `927.8 s` while resolving
+  CUDA/NVIDIA Torch wheels. The CPU-only lock resolved the API builder stage in
+  `276.4 s` and installed no CUDA/NVIDIA wheels; the complete API image build
+  and an in-image Torch smoke test both passed.
+- The fresh OSV scan found `GHSA-gxwc-9pfr-x84p`, a HIGH heap-buffer-overflow
+  advisory affecting `orjson 3.12.0` through `3.13.0`. PyPI exposed no fixed
+  version as of 2026-12-31; PyPI's latest is 3.13.0. The trigger is
+  `orjson.dumps()` serializing a list/tuple with strings followed by numbers,
+  which can overrun the output buffer (CWE-122), crash, disclose prior heap
+  data, or potentially enable code execution. No RISE-specific attacker path
+  was established.
+- `orjson` is not imported by RISE's Python source, but it is a required
+  transitive runtime dependency: `langgraph-sdk` imports it for HTTP/SSE/WS
+  serialization, `langgraph`'s Postgres store uses it for JSON encode/decode,
+  and `langsmith` includes an orjson adapter. Removing it from the lock or
+  runtime would break those packages. The required range is `>=3.11.5`.
+- No currently published `orjson` release satisfies both the required range and
+  the known advisory set: the new HIGH affects 3.12.0–3.13.0; the existing
+  CRITICAL `GHSA-x24x-6cph-g679` is listed by OSV as affecting 3.10.6–3.13.0
+  and is only suppressed by the existing time-boxed waiver. The 3.11.x versions
+  meet the dependency minimum but are still in that CRITICAL range. The claim
+  that 3.13.0 fixed that CRITICAL is not supported by the current OSV record.
+- **Decision:** no safe code/lock change is available; no waiver was added.
+  The OSV gate remains a merge blocker. A short-dated proposed OSV exception
+  (`GHSA-gxwc-9pfr-x84p`, `ignoreUntil = 2027-01-15`) is drafted in
+  `docs/reports/pr-feat-spec-alignment.md` for explicit review only. Its owner
+  and sign-off remain blank, and it has not been added to `osv-scanner.toml`.
+- Waiver counts remain 81 Trivy entries and 66 OSV entries (145 unique IDs),
+  all expiring `2027-01-31`; owner and sign-off remain blank. The new orjson
+  advisory is intentionally not part of that inventory.
 
 ### Measured local endpoint latency
 
@@ -54,11 +94,30 @@ These are cold/local measurements, not load-test or release-latency claims.
   environment.
 - Provider-side rotation of previously exposed credentials was not performed.
 - Waivers in `.trivyignore.yaml` and `osv-scanner.toml` remain time-boxed to
-  `2027-01-31` under owner `Viresh2408`; no waiver-owner approval or new external
-  sign-off was invented.
-- Dashboard Docker image build passed. The API Docker image build remains
-  unverified because dependency downloads timed out; Helm lint/render and live
-  readiness checks passed, but a production cluster deployment was not tested.
+  `2027-01-31`; owner and sign-off fields are blank pending an authorized review.
+- Dashboard and API Docker image builds passed. The API lock selects CPU-only
+  Torch outside macOS; the builder install stage improved from `927.8 s` to
+  `276.4 s`, and the built image reports `torch 2.13.0+cpu`.
+- The current OSV CRITICAL/HIGH gate is **not green**: the new, unwaived
+  `GHSA-gxwc-9pfr-x84p` finding affects the latest upstream `orjson` release.
+  Do not merge until a fixed upstream version is locked and the gate passes.
+- GitHub Actions on `0a57c92` could not be inspected because `gh` is unavailable;
+  inspect the run before merge. Helm lint/render and local readiness passed, but
+  no production-cluster deployment was tested.
+
+### Follow-up at `0a57c92`
+
+- The historical RCA report `eval/artifacts/89df4fa4` records 12 provider-rate-
+  limited errors and one scored miss. The scored response said “incorrect” and
+  “lacking”; that run's older frozen rubric only recognized “missing,” “not
+  included,” “omitted,” and “not valid for.” The current frozen rubric recognizes
+  those equivalent terms and `test_scenario4_rubric_accepts_equivalent_mechanism_phrasing`
+  passes without changing the scoring gate. A live rerun remains pending a rotated
+  provider key.
+- RCA retry metadata was read before provider calls, so the old report could omit
+  retry counts. The runner now records retries after each scenario, carries through
+  numeric or HTTP-date `Retry-After`, and retains bounded concurrency and pacing.
+- Targeted RCA and gateway tests: `37 passed`.
 
 > **Status source of truth.** This file is the canonical, code-verified status record.
 > When it disagrees with `RISE_ARCHITECTURE_AND_STATUS.md` (target-state diagrams),
